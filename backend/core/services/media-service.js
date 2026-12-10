@@ -51,7 +51,8 @@ export class MediaService {
     const ext = extMap[validated.mimeType] || 'bin';
     const now = Date.now();
     const objectKey = `media/${purpose}/${mediaId}.${ext}`;
-    const isEphemeral = purpose === 'chat_image' || purpose === 'status_image';
+    // Chat attachments must survive indefinitely for history and device restore. Only statuses expire.
+    const isEphemeral = purpose === 'status_image';
     const expiresAt = isEphemeral ? now + MEDIA_EXPIRY_MS : null;
 
     // Step 1: Insert uploading record BEFORE cloud upload so stale/failed uploads are trackable & sweepable
