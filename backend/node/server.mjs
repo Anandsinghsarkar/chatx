@@ -96,7 +96,8 @@ export function buildConfig(overrides = {}) {
   const resolvedHfDataRepoId = overrides.hfDataRepoId ?? env.HF_DATA_REPO_ID ?? resolvedHfRepoId;
   const envStorageMode = env.STORAGE_MODE ? String(env.STORAGE_MODE).trim() : '';
   const isVercel = Boolean(overrides.isVercel ?? env.VERCEL);
-  const defaultDbPath = isVercel ? path.join(os.tmpdir(), 'chatx.db') : path.join(PROJECT_ROOT, 'data/chatx.db');
+  // Vercel instances use an in-memory working cache only; Hugging Face is the durable store.
+  const defaultDbPath = isVercel ? ':memory:' : path.join(PROJECT_ROOT, 'data/chatx.db');
   const defaultMediaDir = isVercel
     ? path.join(os.tmpdir(), 'chatx_private_media')
     : path.join(PROJECT_ROOT, 'data/private_media');
@@ -247,8 +248,8 @@ export async function initChatXRuntime(overrides = {}) {
 
 /**
  * Serverless Web Standard Request->Response handler (for Vercel Functions / Fluid Compute).
- * Hydrates /tmp SQLite from private Hugging Face storage on cold start, keeps warm containers synced
- * via ETag checks, and flushes pending mutations to Hugging Face before returning HTTP responses.
+ * Hydrates an in-memory SQLite working cache from private Hugging Face storage on cold start,
+ * refreshes it via ETag checks, and flushes mutations to Hugging Face before returning responses.
  */
 export async function createChatXHandler(overrides = {}) {
   const runtime = await initChatXRuntime({ isVercel: true, ...overrides });
@@ -261,7 +262,7 @@ export async function createChatXHandler(overrides = {}) {
     const url = new URL(request.url);
     const method = (request.method || 'GET').toUpperCase();
 
-    if (method === 'GET' && !['/api/public-config', '/api/health', '/api/app/download-info'].includes(url.pathname)) {
+    if (!['/api/public-config', '/api/health', '/api/app/download-info'].includes(url.pathname)) {
       await hfDataSync.syncIfRemoteUpdated({ minIntervalMs: 1200 }).catch(() => {});
     }
 
