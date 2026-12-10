@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FirebaseTokenVerifier } from '../core/firebase-auth.js';
@@ -98,9 +97,8 @@ export function buildConfig(overrides = {}) {
   const isVercel = Boolean(overrides.isVercel ?? env.VERCEL);
   // Vercel instances use an in-memory working cache only; Hugging Face is the durable store.
   const defaultDbPath = isVercel ? ':memory:' : path.join(PROJECT_ROOT, 'data/chatx.db');
-  const defaultMediaDir = isVercel
-    ? path.join(os.tmpdir(), 'chatx_private_media')
-    : path.join(PROJECT_ROOT, 'data/private_media');
+  // Vercel is configured for remote HF media only; never create a local /tmp media store.
+  const defaultMediaDir = isVercel ? '' : path.join(PROJECT_ROOT, 'data/private_media');
   return {
     isVercel,
     port: Number(overrides.port ?? env.PORT ?? 8787),
