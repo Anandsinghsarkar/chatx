@@ -79,6 +79,7 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
   it('uses only an in-memory SQL working cache on Vercel', () => {
     const config = buildConfig({ isVercel: true, hfToken: 'test-token', hfRepoId: 'owner/chatx-private' });
     assert.equal(config.sqliteDbPath, ':memory:');
+    assert.equal(config.localMediaDir, '');
     assert.equal(config.storageMode, 'huggingface');
     assert.equal(config.firestoreSyncEnabled, false);
     assert.equal(config.hfDataStrict, true);
