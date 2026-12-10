@@ -748,6 +748,7 @@ export class HuggingFaceChatDataSync {
       });
     } catch (err) {
       this._lastError = err instanceof Error ? err.message : String(err);
+      if (this.strict) throw err;
       return { restored: false, error: this._lastError };
     }
 
@@ -756,6 +757,7 @@ export class HuggingFaceChatDataSync {
     }
     if (!res.ok) {
       this._lastError = `HF restore fetch failed (${res.status})`;
+      if (this.strict) throw new Error(this._lastError);
       return { restored: false, error: this._lastError };
     }
 
@@ -799,6 +801,8 @@ export class HuggingFaceChatDataSync {
           return { synced: false, status: res.status };
         }
         if (!res.ok) {
+          const message = `HF remote snapshot refresh failed (${res.status})`;
+          if (this.strict) throw new Error(message);
           return { synced: false, status: res.status };
         }
         const newEtag = res.headers.get('etag');
@@ -812,6 +816,7 @@ export class HuggingFaceChatDataSync {
         return { synced: true, refreshed: true, ...counts };
       } catch (err) {
         this._lastError = err instanceof Error ? err.message : String(err);
+        if (this.strict) throw err;
         return { synced: false, error: this._lastError };
       } finally {
         this._syncCheckPromise = null;
