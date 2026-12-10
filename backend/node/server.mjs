@@ -145,7 +145,8 @@ export function buildConfig(overrides = {}) {
         ? env.HF_DATA_RESTORE_ON_BOOT === 'true'
         : true),
     hfDataDebounceMs: Number(overrides.hfDataDebounceMs ?? env.HF_DATA_DEBOUNCE_MS ?? (isVercel ? 200 : 3000)),
-    hfCloudRetentionHours: Number(overrides.hfCloudRetentionHours ?? env.HF_CLOUD_RETENTION_HOURS ?? 0),
+    // Chat history is permanent in production; only status records/media have product expiry.
+    hfCloudRetentionHours: isVercel ? 0 : Number(overrides.hfCloudRetentionHours ?? env.HF_CLOUD_RETENTION_HOURS ?? 0),
     hfApiBaseUrl: overrides.hfApiBaseUrl ?? env.HF_API_BASE_URL ?? 'https://huggingface.co',
     mediaSigningSecret: overrides.mediaSigningSecret ?? env.MEDIA_SIGNING_SECRET ?? '',
     stunUrls: overrides.stunUrls ?? env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478',
