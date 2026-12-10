@@ -281,7 +281,7 @@ export async function createChatXHandler(overrides = {}) {
     const method = (request.method || 'GET').toUpperCase();
 
     if (!['/api/public-config', '/api/health', '/api/app/download-info'].includes(url.pathname)) {
-      await hfDataSync.syncIfRemoteUpdated({ minIntervalMs: 1200 }).catch(() => {});
+      await hfDataSync.syncIfRemoteUpdated({ minIntervalMs: 1200 });
     }
 
     let response;
