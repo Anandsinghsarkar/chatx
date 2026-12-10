@@ -6,10 +6,6 @@ on:
   pull_request:
     branches: [main]
 
-concurrency:
-  group: chatx-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
