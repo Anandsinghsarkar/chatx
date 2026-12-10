@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const REMOTE_URL = process.env.CHATX_DESKTOP_URL ? process.env.CHATX_DESKTOP_URL.trim() : '';
-const DEFAULT_SERVER_URL = process.env.CHATX_SERVER_URL || 'http://127.0.0.1:8787';
+const DEFAULT_SERVER_URL = process.env.CHATX_SERVER_URL || 'https://chatx-kohl.vercel.app';
 const WWW_ROOT = path.join(__dirname, 'www');
 const ICON_PATH = path.join(__dirname, 'icons', 'icon-256.png');
 

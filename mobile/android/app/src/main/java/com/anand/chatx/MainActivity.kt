@@ -574,7 +574,7 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun getServerUrl(): String {
-            return prefs.getString("server_url", "http://10.0.2.2:8787") ?: "http://10.0.2.2:8787"
+            return prefs.getString("server_url", "https://chatx-kohl.vercel.app") ?: "https://chatx-kohl.vercel.app"
         }
 
         @JavascriptInterface

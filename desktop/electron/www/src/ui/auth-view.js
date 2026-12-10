@@ -176,10 +176,20 @@ export function renderAuthScreen(root, onAuthenticated) {
           </div>
           ${noticeHtml}
           ${bodyHtml}
-          <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--cx-border);display:flex;flex-direction:column;gap:8px">
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--cx-border);display:flex;flex-direction:column;gap:8px">
             ${
               !window.ChatXNative
-                ? `<a class="btn btn-secondary btn-sm btn-block" id="btn-download-apk" href="${esc(resolveApiUrl(cfg?.appDownload?.androidApkUrl || '/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.0.0.apk" style="text-decoration:none">Download Android App (.apk · Android 9–16)</a>`
+                ? `
+              <div style="background:rgba(21,101,192,0.08);border:1px solid var(--cx-border);border-radius:14px;padding:12px">
+                <div style="font-weight:700;font-size:0.92rem;color:var(--cx-blue);margin-bottom:4px">ChatX Real Android App (v1.0.0)</div>
+                <div style="font-size:0.78rem;color:var(--cx-text-muted);margin-bottom:8px">
+                  Supports Android 9–16 · Chats, Audio/Video Calls, Stories, QR &amp; Phone Internal Storage
+                </div>
+                <a class="btn btn-primary btn-sm btn-block" id="btn-download-apk" href="${esc(resolveApiUrl(cfg?.appDownload?.androidApkUrl || '/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.0.0.apk" style="text-decoration:none">
+                  ⬇ Download ChatX APK (2.9 MB)
+                </a>
+              </div>
+            `
                 : ''
             }
             ${
@@ -191,7 +201,7 @@ export function renderAuthScreen(root, onAuthenticated) {
               ${currentServerUrl ? `Server: ${esc(currentServerUrl)}` : 'Configure App Server URL'}
             </button>
             <form id="server-url-form" class="${showServerBox ? '' : 'hidden'}" style="display:flex;gap:6px">
-              <input class="input" type="url" name="serverUrl" placeholder="http://10.0.2.2:8787 or https://chatx.example.com" value="${esc(currentServerUrl)}" style="font-size:0.82rem;padding:8px 10px" />
+              <input class="input" type="url" name="serverUrl" placeholder="https://chatx-kohl.vercel.app" value="${esc(currentServerUrl)}" style="font-size:0.82rem;padding:8px 10px" />
               <button class="btn btn-secondary btn-sm" type="submit">Connect</button>
             </form>
           </div>

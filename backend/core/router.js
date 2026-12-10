@@ -151,7 +151,73 @@ export function createApiRouter(ctx) {
           maxAndroid: 'Android 16 (API 36)',
           apkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
           fileName: 'ChatX-Android-v1.0.0.apk',
+          sizeBytes: 2984025,
+          ready: Boolean(config.hfToken),
         });
+      }
+
+      if ((method === 'GET' || method === 'HEAD') && (path === '/downloads/ChatX-Android.apk' || path === '/api/download')) {
+        const apkMeta = {
+          appName: 'ChatX',
+          version: '1.0.0',
+          packageId: 'com.anand.chatx',
+          minAndroid: 'Android 9 (API 28)',
+          maxAndroid: 'Android 16 (API 36)',
+          fileName: 'ChatX-Android-v1.0.0.apk',
+          sizeBytes: 2984025,
+          downloadUrl: '/downloads/ChatX-Android.apk',
+          ready: Boolean(config.hfToken),
+        };
+        if (url.searchParams.get('info') === '1') {
+          return jsonResponse(apkMeta);
+        }
+        if (method === 'HEAD') {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/vnd.android.package-archive',
+              'Content-Disposition': 'attachment; filename="ChatX-Android-v1.0.0.apk"',
+              'Content-Length': String(apkMeta.sizeBytes),
+              'Cache-Control': 'public, max-age=3600',
+            },
+          });
+        }
+        if (!config.hfToken) {
+          throw new AppError(503, 'APK_UNAVAILABLE', 'Android APK download storage token is not configured.');
+        }
+        const repoId = config.hfRepoId || 'hack3rbaba/Chatx';
+        const repoType = config.hfRepoType || 'dataset';
+        const plural = repoType === 'model' ? 'models' : `${repoType}s`;
+        const base =
+          repoType === 'model'
+            ? `${config.hfApiBaseUrl || 'https://huggingface.co'}/${repoId}/resolve/main`
+            : `${config.hfApiBaseUrl || 'https://huggingface.co'}/${plural}/${repoId}/resolve/main`;
+        const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.0.0.apk`;
+
+        const probe = await fetch(targetUrl, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${config.hfToken}` },
+          redirect: 'manual',
+        });
+        let upstream = probe;
+        if (probe.status >= 300 && probe.status < 400) {
+          const location = probe.headers.get('location');
+          if (location) {
+            upstream = await fetch(new URL(location, targetUrl).toString());
+          }
+        }
+        if (!upstream.ok || !upstream.body) {
+          throw new AppError(502, 'APK_FETCH_FAILED', 'Unable to stream ChatX APK package.');
+        }
+        const dlHeaders = new Headers({
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.0.0.apk"',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        const cl = upstream.headers.get('content-length');
+        if (cl) dlHeaders.set('Content-Length', cl);
+        return new Response(upstream.body, { status: 200, headers: dlHeaders });
       }
 
       if (method === 'GET' && path === '/api/internal/cleanup') {

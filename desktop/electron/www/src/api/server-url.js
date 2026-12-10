@@ -45,10 +45,10 @@ export function getServerBaseUrl() {
       return String(window.CHATX_DEFAULT_SERVER_URL).trim().replace(/\/+$/, '');
     }
     if (window.ChatXNative) {
-      return 'http://10.0.2.2:8787';
+      return 'https://chatx-kohl.vercel.app';
     }
     if (isPackagedAppShell()) {
-      return 'http://127.0.0.1:8787';
+      return 'https://chatx-kohl.vercel.app';
     }
   }
   return '';

@@ -7,10 +7,18 @@
     "api/index.mjs": {
       "maxDuration": 30,
       "includeFiles": "db/migrations/**",
-      "excludeFiles": "{frontend/public/downloads,mobile,desktop,tests,data}/**"
+      "excludeFiles": "{frontend/public/downloads,mobile,desktop,tests,data,portal}/**"
     }
   },
   "rewrites": [
+    {
+      "source": "/downloads/ChatX-Android.apk",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/download",
+      "destination": "/api/index"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/api/index"
