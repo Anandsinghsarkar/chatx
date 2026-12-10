@@ -93,6 +93,7 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
       hfDataSyncEnabled: true,
       hfDataRestoreOnBoot: true,
       hfDataDebounceMs: 80,
+      hfCloudRetentionHours: 24, // Explicitly exercise legacy 24-hour expiry behavior in this test.
       hfApiBaseUrl: mockHfUrl,
       storageMode: 'huggingface',
       adminEmails: 'hfadmin@example.com',
