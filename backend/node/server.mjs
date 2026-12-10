@@ -137,7 +137,8 @@ export function buildConfig(overrides = {}) {
       (env.HF_DATA_SYNC_ENABLED !== undefined && env.HF_DATA_SYNC_ENABLED !== ''
         ? env.HF_DATA_SYNC_ENABLED === 'true'
         : Boolean(resolvedHfToken && resolvedHfDataRepoId)),
-    hfDataStrict: overrides.hfDataStrict ?? env.HF_DATA_STRICT === 'true',
+    // Vercel must fail closed: never acknowledge a write that cannot be committed to Hugging Face.
+    hfDataStrict: overrides.hfDataStrict ?? (isVercel || env.HF_DATA_STRICT === 'true'),
     hfDataRestoreOnBoot:
       overrides.hfDataRestoreOnBoot ??
       (env.HF_DATA_RESTORE_ON_BOOT !== undefined && env.HF_DATA_RESTORE_ON_BOOT !== ''
@@ -167,6 +168,20 @@ export function buildConfig(overrides = {}) {
 
 export async function initChatXRuntime(overrides = {}) {
   const config = buildConfig(overrides);
+  if (config.isVercel) {
+    if (config.authMode !== 'firebase' || !config.firebaseProjectId || !config.firebaseWebApiKey) {
+      throw new Error('Production ChatX requires Firebase Authentication configuration. Dev auth is disabled on Vercel.');
+    }
+    if (!config.hfDataSyncEnabled || !config.hfToken || !config.hfDataRepoId) {
+      throw new Error('Production ChatX requires HF_TOKEN and HF_DATA_REPO_ID for durable user data.');
+    }
+    if (config.storageMode !== 'huggingface' || !config.hfRepoId) {
+      throw new Error('Production ChatX requires STORAGE_MODE=huggingface and HF_REPO_ID for media storage.');
+    }
+    if (!config.mediaSigningSecret) {
+      throw new Error('Production ChatX requires MEDIA_SIGNING_SECRET for private media URLs.');
+    }
+  }
   const db = new NodeSqliteAdapter(config.sqliteDbPath);
   db.runMigrations(path.join(PROJECT_ROOT, 'db/migrations'));
 
@@ -254,7 +269,10 @@ export async function initChatXRuntime(overrides = {}) {
 export async function createChatXHandler(overrides = {}) {
   const runtime = await initChatXRuntime({ isVercel: true, ...overrides });
   const { config, db, realtime, authEmulator, mediaService, callService, hfDataSync, apiHandler } = runtime;
-  await hfDataSync.restoreIfEmpty();
+  const initialRestore = await hfDataSync.restoreIfEmpty();
+  if (config.hfDataStrict && initialRestore.error) {
+    throw new Error(`Hugging Face restore failed; refusing to start without durable data: ${initialRestore.error}`);
+  }
 
   let lastSweepAt = 0;
 
@@ -317,7 +335,9 @@ export async function createChatXHandler(overrides = {}) {
 
     await realtime.flushPendingEvents();
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && hfDataSync.isConfigured() && hfDataSync.hasPendingChanges()) {
-      await hfDataSync.flushPending().catch(() => {});
+      await hfDataSync.flushPending().catch((err) => {
+        if (config.hfDataStrict) throw err;
+      });
     }
 
     return response;
