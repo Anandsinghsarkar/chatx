@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { isDurableMutationSql } from '../backend/core/storage/huggingface-data.js';
-import { createChatXServer } from '../backend/node/server.mjs';
+import { buildConfig, createChatXServer } from '../backend/node/server.mjs';
 import { apiJson, makeMinimalPngBytes, registerVerifiedUser, startTestApp } from './test-harness.mjs';
 
 function decodeNdjsonCommit(rawBody) {
@@ -74,6 +74,13 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
 
   after(async () => {
     await new Promise((resolve) => mockHfServer.close(resolve));
+  });
+
+  it('uses only an in-memory SQL working cache on Vercel', () => {
+    const config = buildConfig({ isVercel: true, hfToken: 'test-token', hfRepoId: 'owner/chatx-private' });
+    assert.equal(config.sqliteDbPath, ':memory:');
+    assert.equal(config.storageMode, 'huggingface');
+    assert.equal(config.firestoreSyncEnabled, false);
   });
 
   it('ignores ephemeral presence and rate-limit tables in SQL durability filter', () => {
