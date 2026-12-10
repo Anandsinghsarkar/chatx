@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -54,3 +54,13 @@ jobs:
           name: ChatX-Android-debug
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish ChatX v1.0.1 Android APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/mobile-hf-backup-production'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1
+          name: ChatX v1.0.1 (Android + Vercel Server)
+          target_commitish: ${{ github.sha }}
+          files: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
