@@ -8,7 +8,7 @@ if (file("google-services.json").exists()) {
 
 android {
     namespace = "com.anand.chatx"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.anand.chatx"
