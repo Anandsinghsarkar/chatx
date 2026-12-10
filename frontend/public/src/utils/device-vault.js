@@ -1,8 +1,7 @@
 /**
  * IndexedDB persistent local device vault for ChatX.
  * Automatically saves user profiles, conversations, delivered messages, and status metadata
- * on the user's phone/browser storage so chat history remains available locally even after
- * ephemeral cloud objects/messages expire and delete from Hugging Face after 24 hours.
+ * on the user's phone/browser storage so chat history remains available locally for offline use and fast rendering.
  */
 
 const VAULT_DB_NAME = 'chatx_device_vault_v1';
