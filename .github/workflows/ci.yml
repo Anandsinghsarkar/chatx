@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Check Vercel Node.js function syntax
+        run: node --check api/index.mjs
       - name: Run ChatX automated test suite
         run: npm test
 
