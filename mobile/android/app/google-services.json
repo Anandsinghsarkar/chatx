@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "737102667583",
+    "project_id": "cchatx",
+    "storage_bucket": "cchatx.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:737102667583:android:884ccbe389fe79c836bd8a",
+        "android_client_info": {
+          "package_name": "com.anand.chatx"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDC-IUbxmjbBoC23K8433jxxlMLf8vvhNM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

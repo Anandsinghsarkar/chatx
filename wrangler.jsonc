@@ -1,0 +1,73 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chatx-api",
+  "main": "backend/worker/src/index.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "assets": {
+    "directory": "./frontend/public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chatx-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "db/migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CONVERSATION_ROOMS",
+        "class_name": "ConversationRoomDO"
+      },
+      {
+        "name": "USER_PRESENCE",
+        "class_name": "UserPresenceDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ConversationRoomDO", "UserPresenceDO"]
+    }
+  ],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "AUTH_MODE": "firebase",
+    "FIRESTORE_SYNC_ENABLED": "true",
+    "FIRESTORE_DATABASE_ID": "(default)",
+    "STORAGE_MODE": "huggingface",
+    "HF_REPO_TYPE": "dataset",
+    "STUN_URLS": "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478",
+    "TURN_TTL_SECONDS": "3600",
+    "SFU_PROVIDER": "signaling-only",
+    "GROUP_CALL_MAX_PARTICIPANTS": "16",
+    "RATE_LIMIT_WINDOW_MS": "60000",
+    "RATE_LIMIT_MAX_REQUESTS": "120"
+  }
+  // Optional Cloudflare R2 binding if switching STORAGE_MODE to "r2":
+  // "r2_buckets": [
+  //   { "binding": "MEDIA_BUCKET", "bucket_name": "chatx-ephemeral-media" }
+  // ]
+  // Set secrets via `wrangler secret put`:
+  //   FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY, HF_TOKEN, HF_REPO_ID,
+  //   MEDIA_SIGNING_SECRET, TURN_URLS, TURN_SHARED_SECRET,
+  //   LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, ADMIN_EMAILS
+}

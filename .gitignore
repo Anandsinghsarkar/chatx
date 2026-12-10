@@ -1,0 +1,39 @@
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+.wrangler/
+.vercel/
+.dev.vars
+
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+firebase-service-account*.json
+
+# Local runtime storage & SQLite DB
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Mobile & Desktop build outputs
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/build/
+mobile/android/app/build/intermediates/
+mobile/android/app/build/tmp/
+mobile/android/app/build/generated/
+mobile/android/app/build/kotlin/
+mobile/android/app/build/outputs/
+mobile/capacitor/android/
+mobile/capacitor/ios/
+desktop/electron/dist/
+desktop/electron/node_modules/
+
+# Logs
+*.log
+npm-debug.log*

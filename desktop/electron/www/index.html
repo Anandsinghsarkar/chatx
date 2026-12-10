@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-text-size="medium">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1565C0" />
+  <title>ChatX — Messaging, Groups & Calls</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/chatx-logo.svg" />
+  <link rel="stylesheet" href="/styles/app.css" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <div class="boot-splash">
+      <img src="/icons/chatx-logo.svg" alt="ChatX" width="64" height="64" />
+      <div class="boot-title">ChatX</div>
+      <div class="boot-sub">Loading secure workspace…</div>
+    </div>
+  </div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <div id="call-root"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

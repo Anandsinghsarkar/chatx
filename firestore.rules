@@ -1,0 +1,329 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file enforces strict schema, RBAC, PII isolation,
+    // immutability, and size bounds for the ChatX Firestore identity layer:
+    //
+    // 1. Collection: users_private/{firebaseUid}
+    //    Document ID: Firebase Auth UID (1:1 with request.auth.uid)
+    //    Fields:
+    //      - userId: string (required, 1..128 chars, immutable)
+    //      - firebaseUid: string (required, == firebaseUid == request.auth.uid, 1..128 chars, immutable)
+    //      - email: string (required, valid email, 5..254 chars)
+    //      - phoneNumber: string | null (required key, null or valid phone 7..21 chars)
+    //      - emailVerified: bool (required)
+    //      - accountStatus: string (required, 'active' | 'suspended' | 'deleted', 'active' on create, immutable)
+    //      - role: string (required, 'user' | 'admin', 'user' on create, immutable)
+    //      - createdAt: int (required, > 0, immutable)
+    //      - updatedAt: int (required, > 0)
+    //
+    // 2. Collection: users_public/{userId}
+    //    Document ID: Internal permanent ChatX userId (never contains email, phone, or credentials)
+    //    Fields:
+    //      - userId: string (required, == userId, 1..128 chars, immutable)
+    //      - firebaseUid: string (required, == request.auth.uid on create, 1..128 chars, immutable)
+    //      - username: string (required, 3..24 chars, ^[a-z][a-z0-9._]{1,22}[a-z0-9]$)
+    //      - chatmail: string (required, 9..30 chars, == username + '@chatx')
+    //      - displayName: string (required, 1..50 chars)
+    //      - bio: string (required, 0..150 chars)
+    //      - avatarUrl: string | null (required key, null, https/http URL, or /api/media/... path <= 2048 chars)
+    //      - qrToken: string (required, 8..128 chars, immutable)
+    //      - accountStatus: string (required, 'active' | 'suspended' | 'deleted', 'active' on create, immutable)
+    //      - updatedAt: int (required, > 0)
+    //
+    // 3. Collection: chatmail_reservations/{chatmail}
+    //    Document ID: Permanent reserved ChatMail handle (e.g., rahul@chatx)
+    //    Fields:
+    //      - chatmail: string (required, == chatmail, == username + '@chatx', 9..30 chars, immutable)
+    //      - username: string (required, 3..24 chars, ^[a-z][a-z0-9._]{1,22}[a-z0-9]$, immutable)
+    //      - ownerFirebaseUid: string (required, == request.auth.uid on create, 1..128 chars, immutable)
+    //      - ownerUserId: string (required, 1..128 chars, immutable)
+    //      - isCurrent: bool (required, true on create)
+    //      - reservedAt: int (required, > 0, immutable)
+    //      - releasedAt: int | null (required key, null or int > 0)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated via Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user has a verified email address
+    function isEmailVerified() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    // Check if authenticated user owns the resource by document ID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify firebaseUid matches the authenticated user on create
+    function uidUnchanged() {
+      return request.resource.data.firebaseUid == request.auth.uid;
+    }
+
+    // Verify firebaseUid is not modified on update
+    function uidNotModified() {
+      return request.resource.data.firebaseUid == resource.data.firebaseUid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate document contains only explicitly allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields remain unchanged on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate email format with bounded length to prevent DoS
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate optional phone number (null or bounded E.164 / formatted digits)
+    function isValidOptionalPhone(phone) {
+      return phone == null ||
+        (phone is string &&
+         phone.size() >= 7 &&
+         phone.size() <= 21 &&
+         phone.matches("^\\+?[0-9\\s()-]{7,20}$"));
+    }
+
+    // Validate external URL format (must start with https:// or http://) with bounded length
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate optional avatar URL (null, https/http URL, or ChatX signed media endpoint path)
+    function isValidOptionalAvatarUrl(url) {
+      return url == null ||
+        isValidUrl(url) ||
+        (url is string &&
+         url.size() >= 12 &&
+         url.size() <= 2048 &&
+         url.matches("^/api/media/[a-zA-Z0-9_.-]+/download(\\?.*)?$"));
+    }
+
+    // Validate ChatX username format (lowercase, 3-24 chars, starts with letter, ends alphanumeric)
+    function isValidUsername(username) {
+      return username is string &&
+        username.size() >= 3 &&
+        username.size() <= 24 &&
+        username.matches("^[a-z][a-z0-9._]{1,22}[a-z0-9]$");
+    }
+
+    // Validate ChatMail handle derived strictly from username
+    function isValidChatmail(chatmail, username) {
+      return chatmail is string &&
+        chatmail.size() >= 9 &&
+        chatmail.size() <= 30 &&
+        chatmail == username + "@chatx";
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidPrivateUser(data, firebaseUid) {
+      let allowedFields = [
+        'userId',
+        'firebaseUid',
+        'email',
+        'phoneNumber',
+        'emailVerified',
+        'accountStatus',
+        'role',
+        'createdAt',
+        'updatedAt'
+      ];
+      return hasRequiredFields(allowedFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.userId is string &&
+        data.userId.size() >= 1 &&
+        data.userId.size() <= 128 &&
+        data.firebaseUid is string &&
+        data.firebaseUid == firebaseUid &&
+        data.firebaseUid.size() >= 1 &&
+        data.firebaseUid.size() <= 128 &&
+        isValidEmail(data.email) &&
+        isValidOptionalPhone(data.phoneNumber) &&
+        data.emailVerified is bool &&
+        data.accountStatus is string &&
+        data.accountStatus in ['active', 'suspended', 'deleted'] &&
+        data.role is string &&
+        data.role in ['user', 'admin'] &&
+        data.createdAt is int &&
+        data.createdAt > 0 &&
+        data.updatedAt is int &&
+        data.updatedAt > 0;
+    }
+
+    function isValidPublicUser(data, userId) {
+      let allowedFields = [
+        'userId',
+        'firebaseUid',
+        'username',
+        'chatmail',
+        'displayName',
+        'bio',
+        'avatarUrl',
+        'qrToken',
+        'accountStatus',
+        'updatedAt'
+      ];
+      return hasRequiredFields(allowedFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.userId is string &&
+        data.userId == userId &&
+        data.userId.size() >= 1 &&
+        data.userId.size() <= 128 &&
+        data.firebaseUid is string &&
+        data.firebaseUid.size() >= 1 &&
+        data.firebaseUid.size() <= 128 &&
+        isValidUsername(data.username) &&
+        isValidChatmail(data.chatmail, data.username) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 50 &&
+        data.bio is string &&
+        data.bio.size() <= 150 &&
+        isValidOptionalAvatarUrl(data.avatarUrl) &&
+        data.qrToken is string &&
+        data.qrToken.size() >= 8 &&
+        data.qrToken.size() <= 128 &&
+        data.accountStatus is string &&
+        data.accountStatus in ['active', 'suspended', 'deleted'] &&
+        data.updatedAt is int &&
+        data.updatedAt > 0;
+    }
+
+    function isValidChatmailReservation(data, chatmailId) {
+      let allowedFields = [
+        'chatmail',
+        'username',
+        'ownerFirebaseUid',
+        'ownerUserId',
+        'isCurrent',
+        'reservedAt',
+        'releasedAt'
+      ];
+      return hasRequiredFields(allowedFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidUsername(data.username) &&
+        isValidChatmail(data.chatmail, data.username) &&
+        data.chatmail == chatmailId &&
+        data.ownerFirebaseUid is string &&
+        data.ownerFirebaseUid.size() >= 1 &&
+        data.ownerFirebaseUid.size() <= 128 &&
+        data.ownerUserId is string &&
+        data.ownerUserId.size() >= 1 &&
+        data.ownerUserId.size() <= 128 &&
+        data.isCurrent is bool &&
+        data.reservedAt is int &&
+        data.reservedAt > 0 &&
+        (data.releasedAt == null || (data.releasedAt is int && data.releasedAt > 0));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Private User Account Metadata (strictly owner-only, never listable)
+    match /users_private/{firebaseUid} {
+      allow get: if isOwner(firebaseUid);
+      allow list: if false;
+
+      allow create: if isOwner(firebaseUid) &&
+        isValidPrivateUser(request.resource.data, firebaseUid) &&
+        uidUnchanged() &&
+        request.resource.data.role == 'user' &&
+        request.resource.data.accountStatus == 'active';
+
+      allow update: if isOwner(firebaseUid) &&
+        isValidPrivateUser(request.resource.data, firebaseUid) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'firebaseUid', 'role', 'accountStatus', 'createdAt']) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.firebaseUid == resource.data.firebaseUid &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.accountStatus == resource.data.accountStatus &&
+        request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if false;
+    }
+
+    // 2. Public User Profiles (PII-free, accessible only to email-verified users)
+    match /users_public/{userId} {
+      allow read: if isEmailVerified();
+
+      allow create: if isEmailVerified() &&
+        isValidPublicUser(request.resource.data, userId) &&
+        uidUnchanged() &&
+        request.resource.data.accountStatus == 'active';
+
+      allow update: if isEmailVerified() &&
+        resource.data.firebaseUid == request.auth.uid &&
+        isValidPublicUser(request.resource.data, userId) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'firebaseUid', 'qrToken', 'accountStatus']) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.firebaseUid == resource.data.firebaseUid &&
+        request.resource.data.qrToken == resource.data.qrToken &&
+        request.resource.data.accountStatus == resource.data.accountStatus;
+
+      allow delete: if false;
+    }
+
+    // 3. Permanent ChatMail Reservations (lookup by exact handle only; never list or delete)
+    match /chatmail_reservations/{chatmail} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isEmailVerified() &&
+        isValidChatmailReservation(request.resource.data, chatmail) &&
+        request.resource.data.ownerFirebaseUid == request.auth.uid &&
+        request.resource.data.isCurrent == true;
+
+      allow update: if isEmailVerified() &&
+        resource.data.ownerFirebaseUid == request.auth.uid &&
+        isValidChatmailReservation(request.resource.data, chatmail) &&
+        areImmutableFieldsUnchanged(['ownerFirebaseUid', 'ownerUserId', 'chatmail', 'username', 'reservedAt']) &&
+        request.resource.data.ownerFirebaseUid == resource.data.ownerFirebaseUid &&
+        request.resource.data.ownerUserId == resource.data.ownerUserId &&
+        request.resource.data.chatmail == resource.data.chatmail &&
+        request.resource.data.username == resource.data.username &&
+        request.resource.data.reservedAt == resource.data.reservedAt;
+
+      allow delete: if false;
+    }
+
+    // 4. Catch-all default deny for all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

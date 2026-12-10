@@ -1,0 +1,33 @@
+{
+  "name": "chatx-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ChatX Windows/macOS/Linux Desktop Application",
+  "main": "main.js",
+  "scripts": {
+    "sync:assets": "node ../../scripts/sync-app-assets.mjs",
+    "start": "npm run sync:assets && electron .",
+    "build:win": "npm run sync:assets && electron-builder --win",
+    "build:mac": "npm run sync:assets && electron-builder --mac",
+    "build:linux": "npm run sync:assets && electron-builder --linux"
+  },
+  "build": {
+    "appId": "com.anand.chatx.desktop",
+    "productName": "ChatX",
+    "icon": "icons/icon-256.png",
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "icons/**/*",
+      "www/**/*"
+    ],
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg" },
+    "linux": { "target": "AppImage" }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  }
+}

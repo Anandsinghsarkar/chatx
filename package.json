@@ -1,0 +1,21 @@
+{
+  "name": "chatx",
+  "version": "1.0.0",
+  "description": "ChatX — Cross-platform realtime messaging, status, groups, and audio/video calling platform",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node backend/node/server.mjs",
+    "dev": "AUTH_MODE=dev-emulator STORAGE_MODE=local node backend/node/server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "build:app-assets": "node scripts/sync-app-assets.mjs",
+    "worker:dev": "npx wrangler@latest dev",
+    "worker:deploy": "npx wrangler@latest deploy",
+    "worker:types": "npx wrangler@latest types",
+    "db:migrate:local": "npx wrangler@latest d1 migrations apply chatx-db --local",
+    "db:migrate:remote": "npx wrangler@latest d1 migrations apply chatx-db --remote"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}

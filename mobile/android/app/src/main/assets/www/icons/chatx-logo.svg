@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="chatxGrad" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E88E5"/>
+      <stop offset="100%" stop-color="#0D47A1"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#chatxGrad)"/>
+  <path d="M28 42C28 33.1634 35.1634 26 44 26H84C92.8366 26 100 33.1634 100 42V72C100 80.8366 92.8366 88 84 88H56L36 102V88H44C35.1634 88 28 80.8366 28 72V42Z" fill="#FFFFFF"/>
+  <path d="M51 48L77 68M77 48L51 68" stroke="#1565C0" stroke-width="8" stroke-linecap="round"/>
+</svg>
