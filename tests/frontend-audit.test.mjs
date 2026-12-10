@@ -254,7 +254,8 @@ describe('Frontend Asset Graph, Multi-Device Presence, Privacy Rules & Secret Au
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-vercel-handler-'));
     try {
       const handler = await createChatXHandler({
-        sqliteDbPath: path.join(tmpDir, 'vercel.db'),
+        allowInsecureVercelTestMode: true,
+        sqliteDbPath: ':memory:',
         localMediaDir: path.join(tmpDir, 'media'),
         authMode: 'dev-emulator',
         firebaseProjectId: 'chatx-local-dev',

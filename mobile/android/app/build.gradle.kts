@@ -8,14 +8,14 @@ if (file("google-services.json").exists()) {
 
 android {
     namespace = "com.anand.chatx"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.anand.chatx"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildTypes {
@@ -43,6 +43,6 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.activity:activity-ktx:1.10.1")
 }

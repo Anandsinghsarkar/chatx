@@ -7,8 +7,8 @@ import { ensureLocalMediaCached } from '../utils/media-cache.js';
 let lastBackgroundVaultSyncAt = 0;
 
 /**
- * Gently pre-caches messages and non-expired chat images for recent conversations into
- * local/internal phone storage so no data is lost after 24h cloud deletion.
+ * Gently pre-caches messages and chat images for recent conversations into
+ * local/internal phone storage for offline access.
  */
 async function syncRecentChatsAndMediaToDevice(conversations) {
   const meId = store.state.me?.id;

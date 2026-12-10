@@ -2,7 +2,7 @@
  * Phone/Device persistent local media storage for ChatX.
  * Saves chat and status images in IndexedDB AND mirrors them to Android's native
  * internal storage (`filesDir/chatx_media` + `Pictures/ChatX`) when running in the Android APK
- * so images stay available locally even offline or after 24h cloud object deletion.
+ * so images stay available locally for offline use and fast rendering.
  */
 
 const DB_NAME = 'chatx_local_media_v1';

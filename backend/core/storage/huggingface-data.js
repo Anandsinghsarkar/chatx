@@ -294,11 +294,15 @@ export class HuggingFaceChatDataSync {
         });
         if (!res.ok) {
           const detail = await res.text().catch(() => '');
-          throw new Error(`HF dataset commit failed (${res.status}): ${detail.slice(0, 200)}`);
+          const error = new Error(`HF dataset commit failed (${res.status}): ${detail.slice(0, 200)}`);
+          error.status = res.status;
+          throw error;
         }
         return;
       } catch (err) {
         lastErr = err;
+        // A branch conflict means another instance committed first. Never retry a stale full snapshot.
+        if (err?.status === 409) throw err;
         if (attempt < this.maxRetries) {
           await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
         }
@@ -748,6 +752,7 @@ export class HuggingFaceChatDataSync {
       });
     } catch (err) {
       this._lastError = err instanceof Error ? err.message : String(err);
+      if (this.strict) throw err;
       return { restored: false, error: this._lastError };
     }
 
@@ -756,6 +761,7 @@ export class HuggingFaceChatDataSync {
     }
     if (!res.ok) {
       this._lastError = `HF restore fetch failed (${res.status})`;
+      if (this.strict) throw new Error(this._lastError);
       return { restored: false, error: this._lastError };
     }
 
@@ -795,10 +801,19 @@ export class HuggingFaceChatDataSync {
         if (this._remoteEtag) headers['If-None-Match'] = this._remoteEtag;
 
         const res = await fetch(`${resolveBase}/${snapshotPath}`, { method: 'GET', headers });
-        if (res.status === 304 || res.status === 404) {
+        if (res.status === 304) {
+          return { synced: false, status: res.status };
+        }
+        if (res.status === 404) {
+          const localUsers = await this.db.queryOne('SELECT COUNT(*) AS cnt FROM users');
+          if (this.strict && Number(localUsers?.cnt || 0) > 0) {
+            throw new Error('Hugging Face snapshot is missing while this instance has users; refusing to continue with stale data.');
+          }
           return { synced: false, status: res.status };
         }
         if (!res.ok) {
+          const message = `HF remote snapshot refresh failed (${res.status})`;
+          if (this.strict) throw new Error(message);
           return { synced: false, status: res.status };
         }
         const newEtag = res.headers.get('etag');
@@ -812,6 +827,7 @@ export class HuggingFaceChatDataSync {
         return { synced: true, refreshed: true, ...counts };
       } catch (err) {
         this._lastError = err instanceof Error ? err.message : String(err);
+        if (this.strict) throw err;
         return { synced: false, error: this._lastError };
       } finally {
         this._syncCheckPromise = null;

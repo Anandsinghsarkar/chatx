@@ -94,17 +94,24 @@ describe('Media Validation, Signed Private Access, 24h Expiry & Retry Cleanup', 
     assert.equal(mp4Res.status, 415);
   });
 
-  it('deletes cloud objects after 24h expiry, retains message metadata, retries failed deletions, and cleans incomplete uploads', async () => {
-    const up = await uploadRaw(u1.idToken, makeMinimalPngBytes(), 'image/png', 'ephemeral.png');
+  it('keeps chat image attachments available after 24 hours', async () => {
+    const up = await uploadRaw(u1.idToken, makeMinimalPngBytes(), 'image/png', 'permanent-chat.png', 'chat_image');
+    assert.equal(up.status, 201);
+    assert.equal(up.data.expiresAt, null);
+
+    const future24h = Date.now() + 24 * 60 * 60 * 1000 + 5000;
+    const sweep = await ctx.app.mediaService.runCleanupSweep(future24h);
+    assert.equal(sweep.deletedExpired, 0);
+
+    const download = await fetch(`${ctx.baseUrl}${up.data.downloadUrl}`);
+    assert.equal(download.status, 200);
+    assert.deepEqual(new Uint8Array(await download.arrayBuffer()), makeMinimalPngBytes());
+  });
+
+  it('expires status media after 24h, retries failed deletions, and cleans incomplete uploads', async () => {
+    const up = await uploadRaw(u1.idToken, makeMinimalPngBytes(), 'image/png', 'ephemeral.png', 'status_image');
     assert.equal(up.status, 201);
     const mediaId = up.data.mediaId;
-
-    // Attach to a chat message
-    await apiJson(ctx.baseUrl, `/api/conversations/${convId}/messages`, {
-      method: 'POST',
-      token: u1.idToken,
-      body: { type: 'image', body: 'Check this out', mediaId },
-    });
 
     // Simulate failed storage delete specifically for ephemeral.png on first attempt -> job enters retry_scheduled
     const origDelete = ctx.app.mediaService.storage.deleteObject.bind(ctx.app.mediaService.storage);
@@ -133,13 +140,6 @@ describe('Media Validation, Signed Private Access, 24h Expiry & Retry Cleanup', 
     // Download now returns 410 MEDIA_EXPIRED
     const expiredDl = await fetch(`${ctx.baseUrl}${up.data.downloadUrl}`);
     assert.equal(expiredDl.status, 410);
-
-    // Message metadata still preserved with expired: true
-    const msgs = await apiJson(ctx.baseUrl, `/api/conversations/${convId}/messages`, { token: u2.idToken });
-    const imgMsg = msgs.data.messages.find((m) => m.type === 'image');
-    assert.equal(imgMsg.media.filename, 'ephemeral.png');
-    assert.equal(imgMsg.media.expired, true);
-    assert.equal(imgMsg.media.downloadUrl, null);
 
     // Incomplete upload older than 15 minutes gets swept
     await ctx.app.db.execute(

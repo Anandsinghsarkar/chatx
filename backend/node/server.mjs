@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FirebaseTokenVerifier } from '../core/firebase-auth.js';
@@ -96,10 +95,10 @@ export function buildConfig(overrides = {}) {
   const resolvedHfDataRepoId = overrides.hfDataRepoId ?? env.HF_DATA_REPO_ID ?? resolvedHfRepoId;
   const envStorageMode = env.STORAGE_MODE ? String(env.STORAGE_MODE).trim() : '';
   const isVercel = Boolean(overrides.isVercel ?? env.VERCEL);
-  const defaultDbPath = isVercel ? path.join(os.tmpdir(), 'chatx.db') : path.join(PROJECT_ROOT, 'data/chatx.db');
-  const defaultMediaDir = isVercel
-    ? path.join(os.tmpdir(), 'chatx_private_media')
-    : path.join(PROJECT_ROOT, 'data/private_media');
+  // Vercel instances use an in-memory working cache only; Hugging Face is the durable store.
+  const defaultDbPath = isVercel ? ':memory:' : path.join(PROJECT_ROOT, 'data/chatx.db');
+  // Vercel is configured for remote HF media only; never create a local /tmp media store.
+  const defaultMediaDir = isVercel ? '' : path.join(PROJECT_ROOT, 'data/private_media');
   return {
     isVercel,
     port: Number(overrides.port ?? env.PORT ?? 8787),
@@ -114,7 +113,7 @@ export function buildConfig(overrides = {}) {
     firebaseWebApiKey: resolvedWebApiKey,
     firestoreSyncEnabled:
       overrides.firestoreSyncEnabled ??
-      (env.FIRESTORE_SYNC_ENABLED !== undefined ? env.FIRESTORE_SYNC_ENABLED === 'true' : Boolean(resolvedProjectId)),
+      (env.FIRESTORE_SYNC_ENABLED !== undefined ? env.FIRESTORE_SYNC_ENABLED === 'true' : false),
     firestoreStrict: overrides.firestoreStrict ?? env.FIRESTORE_STRICT === 'true',
     firestoreDatabaseId: overrides.firestoreDatabaseId ?? env.FIRESTORE_DATABASE_ID ?? '(default)',
     firestoreBaseUrl: overrides.firestoreBaseUrl ?? env.FIRESTORE_BASE_URL ?? 'https://firestore.googleapis.com/v1',
@@ -136,14 +135,16 @@ export function buildConfig(overrides = {}) {
       (env.HF_DATA_SYNC_ENABLED !== undefined && env.HF_DATA_SYNC_ENABLED !== ''
         ? env.HF_DATA_SYNC_ENABLED === 'true'
         : Boolean(resolvedHfToken && resolvedHfDataRepoId)),
-    hfDataStrict: overrides.hfDataStrict ?? env.HF_DATA_STRICT === 'true',
+    // Vercel must fail closed: never acknowledge a write that cannot be committed to Hugging Face.
+    hfDataStrict: overrides.hfDataStrict ?? (isVercel || env.HF_DATA_STRICT === 'true'),
     hfDataRestoreOnBoot:
       overrides.hfDataRestoreOnBoot ??
       (env.HF_DATA_RESTORE_ON_BOOT !== undefined && env.HF_DATA_RESTORE_ON_BOOT !== ''
         ? env.HF_DATA_RESTORE_ON_BOOT === 'true'
         : true),
     hfDataDebounceMs: Number(overrides.hfDataDebounceMs ?? env.HF_DATA_DEBOUNCE_MS ?? (isVercel ? 200 : 3000)),
-    hfCloudRetentionHours: Number(overrides.hfCloudRetentionHours ?? env.HF_CLOUD_RETENTION_HOURS ?? 24),
+    // Chat history is permanent in production; only status records/media have product expiry.
+    hfCloudRetentionHours: isVercel ? 0 : Number(overrides.hfCloudRetentionHours ?? env.HF_CLOUD_RETENTION_HOURS ?? 0),
     hfApiBaseUrl: overrides.hfApiBaseUrl ?? env.HF_API_BASE_URL ?? 'https://huggingface.co',
     mediaSigningSecret: overrides.mediaSigningSecret ?? env.MEDIA_SIGNING_SECRET ?? '',
     stunUrls: overrides.stunUrls ?? env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478',
@@ -166,6 +167,20 @@ export function buildConfig(overrides = {}) {
 
 export async function initChatXRuntime(overrides = {}) {
   const config = buildConfig(overrides);
+  if (config.isVercel && overrides.allowInsecureVercelTestMode !== true) {
+    if (config.authMode !== 'firebase' || !config.firebaseProjectId || !config.firebaseWebApiKey) {
+      throw new Error('Production ChatX requires Firebase Authentication configuration. Dev auth is disabled on Vercel.');
+    }
+    if (!config.hfDataSyncEnabled || !config.hfToken || !config.hfDataRepoId) {
+      throw new Error('Production ChatX requires HF_TOKEN and HF_DATA_REPO_ID for durable user data.');
+    }
+    if (config.storageMode !== 'huggingface' || !config.hfRepoId) {
+      throw new Error('Production ChatX requires STORAGE_MODE=huggingface and HF_REPO_ID for media storage.');
+    }
+    if (!config.mediaSigningSecret) {
+      throw new Error('Production ChatX requires MEDIA_SIGNING_SECRET for private media URLs.');
+    }
+  }
   const db = new NodeSqliteAdapter(config.sqliteDbPath);
   db.runMigrations(path.join(PROJECT_ROOT, 'db/migrations'));
 
@@ -247,13 +262,16 @@ export async function initChatXRuntime(overrides = {}) {
 
 /**
  * Serverless Web Standard Request->Response handler (for Vercel Functions / Fluid Compute).
- * Hydrates /tmp SQLite from private Hugging Face storage on cold start, keeps warm containers synced
- * via ETag checks, and flushes pending mutations to Hugging Face before returning HTTP responses.
+ * Hydrates an in-memory SQLite working cache from private Hugging Face storage on cold start,
+ * refreshes it via ETag checks, and flushes mutations to Hugging Face before returning responses.
  */
 export async function createChatXHandler(overrides = {}) {
   const runtime = await initChatXRuntime({ isVercel: true, ...overrides });
   const { config, db, realtime, authEmulator, mediaService, callService, hfDataSync, apiHandler } = runtime;
-  await hfDataSync.restoreIfEmpty();
+  const initialRestore = await hfDataSync.restoreIfEmpty();
+  if (config.hfDataStrict && initialRestore.error) {
+    throw new Error(`Hugging Face restore failed; refusing to start without durable data: ${initialRestore.error}`);
+  }
 
   let lastSweepAt = 0;
 
@@ -261,8 +279,8 @@ export async function createChatXHandler(overrides = {}) {
     const url = new URL(request.url);
     const method = (request.method || 'GET').toUpperCase();
 
-    if (method === 'GET' && !['/api/public-config', '/api/health', '/api/app/download-info'].includes(url.pathname)) {
-      await hfDataSync.syncIfRemoteUpdated({ minIntervalMs: 1200 }).catch(() => {});
+    if (!['/api/public-config', '/api/health', '/api/app/download-info'].includes(url.pathname)) {
+      await hfDataSync.syncIfRemoteUpdated({ minIntervalMs: 1200 });
     }
 
     let response;
@@ -316,7 +334,9 @@ export async function createChatXHandler(overrides = {}) {
 
     await realtime.flushPendingEvents();
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && hfDataSync.isConfigured() && hfDataSync.hasPendingChanges()) {
-      await hfDataSync.flushPending().catch(() => {});
+      await hfDataSync.flushPending().catch((err) => {
+        if (config.hfDataStrict) throw err;
+      });
     }
 
     return response;

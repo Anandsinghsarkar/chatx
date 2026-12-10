@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { isDurableMutationSql } from '../backend/core/storage/huggingface-data.js';
-import { createChatXServer } from '../backend/node/server.mjs';
+import { buildConfig, createChatXServer } from '../backend/node/server.mjs';
 import { apiJson, makeMinimalPngBytes, registerVerifiedUser, startTestApp } from './test-harness.mjs';
 
 function decodeNdjsonCommit(rawBody) {
@@ -76,6 +76,16 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
     await new Promise((resolve) => mockHfServer.close(resolve));
   });
 
+  it('uses only an in-memory SQL working cache on Vercel', () => {
+    const config = buildConfig({ isVercel: true, hfToken: 'test-token', hfRepoId: 'owner/chatx-private' });
+    assert.equal(config.sqliteDbPath, ':memory:');
+    assert.equal(config.localMediaDir, '');
+    assert.equal(config.storageMode, 'huggingface');
+    assert.equal(config.firestoreSyncEnabled, false);
+    assert.equal(config.hfDataStrict, true);
+    assert.equal(config.hfCloudRetentionHours, 0);
+  });
+
   it('ignores ephemeral presence and rate-limit tables in SQL durability filter', () => {
     assert.equal(isDurableMutationSql('INSERT INTO messages (id) VALUES (?)'), true);
     assert.equal(isDurableMutationSql('UPDATE conversations SET updated_at = ?'), true);
@@ -93,6 +103,7 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
       hfDataSyncEnabled: true,
       hfDataRestoreOnBoot: true,
       hfDataDebounceMs: 80,
+      hfCloudRetentionHours: 0, // Chat history and message attachments are durable; only statuses expire.
       hfApiBaseUrl: mockHfUrl,
       storageMode: 'huggingface',
       adminEmails: 'hfadmin@example.com',
@@ -260,7 +271,7 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
       const healthRes = await apiJson(info.baseUrl, '/api/health');
       assert.ok(healthRes.data.huggingfaceData.lastRestoreAt > 0);
 
-      // Advance clock 24h + 10s -> media, stories, and >24h cloud chat data MUST delete from Hugging Face!
+      // Advance clock 24h + 10s -> ephemeral status media expires, but conversations and chat history remain durable.
       const after24h = Date.now() + 24 * 60 * 60 * 1000 + 10_000;
       const sweep = await restoredSrv.mediaService.runCleanupSweep(after24h);
       assert.equal(sweep.deletedExpired, 1);
@@ -268,9 +279,9 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
 
       const purge = await restoredSrv.hfDataSync.syncNow('cloud_expiry_purge', after24h);
       assert.equal(purge.synced, true);
-      assert.ok(purge.filesDeleted >= 3, `Expected expired story/conversation files deleted from HF, got ${purge.filesDeleted}`);
+      assert.ok(purge.filesDeleted >= 1, `Expected expired status files deleted from HF, got ${purge.filesDeleted}`);
 
-      // Verify story image, stories.json, and >24h conversation files are removed from HF repo
+      // Verify expired status files are removed while durable conversation exports remain in HF.
       assert.equal(
         Array.from(repoFiles.keys()).some((k) => k.includes('status_image')),
         false,
@@ -282,17 +293,17 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
         'Expired stories.json should be removed from HF via deletedFile',
       );
       assert.equal(
-        Array.from(repoFiles.keys()).some((k) => k.includes('/conversations/')),
-        false,
-        'Expired >24h conversation exports should be removed from HF',
+        Array.from(repoFiles.keys()).some((k) => k.includes(`/conversations/`)),
+        true,
+        'Conversation exports must remain in HF after 24 hours',
       );
 
-      // User profile & account identity remain preserved, while >24h cloud messages/stories are pruned
+      // User profile, account identity, conversations, and messages remain preserved; only expired statuses are pruned.
       const userDirs = Array.from(repoFiles.keys()).filter((k) => k.endsWith('/profile.json'));
       assert.equal(userDirs.length, 2);
       const snapAfter = JSON.parse(repoFiles.get('chatx_data/snapshots/latest.json').toString('utf8'));
       assert.equal(snapAfter.tables.users.length, 2);
-      assert.equal(snapAfter.tables.messages.length, 0);
+      assert.equal(snapAfter.tables.messages.length, 2);
       assert.equal(snapAfter.tables.statuses.length, 0);
     } finally {
       await restoredSrv.stop();

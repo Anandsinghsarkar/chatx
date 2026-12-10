@@ -2,9 +2,12 @@ name: ChatX CI Tests
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   test:
@@ -14,5 +17,50 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Check Vercel Node.js function syntax
+        run: node --check api/index.mjs
       - name: Run ChatX automated test suite
         run: npm test
+
+  android-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync latest web assets into Android APK
+        run: npm run build:app-assets
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Configure Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Install required Android SDK packages
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: Build Android debug APK
+        run: gradle -p mobile/android assembleDebug
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatX-Android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Publish ChatX v1.0.1 Android APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/mobile-hf-backup-production'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1
+          name: ChatX v1.0.1 (Android + Vercel Server)
+          target_commitish: ${{ github.sha }}
+          files: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
