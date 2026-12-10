@@ -169,7 +169,7 @@ export function buildConfig(overrides = {}) {
 
 export async function initChatXRuntime(overrides = {}) {
   const config = buildConfig(overrides);
-  if (config.isVercel) {
+  if (config.isVercel && overrides.allowInsecureVercelTestMode !== true) {
     if (config.authMode !== 'firebase' || !config.firebaseProjectId || !config.firebaseWebApiKey) {
       throw new Error('Production ChatX requires Firebase Authentication configuration. Dev auth is disabled on Vercel.');
     }
