@@ -10,7 +10,8 @@ import { refreshGroups } from './ui/groups-view.js';
 import { openPublicProfileModal } from './ui/profile-view.js';
 import { renderAppShell } from './ui/shell.js';
 import { refreshStatusFeed } from './ui/status-view.js';
-import { appendDeviceMessage, deleteMessageLocally, loadDeviceCache } from './utils/device-vault.js';
+import { appendDeviceMessage, deleteMessageLocally, loadDeviceCache, saveDeviceProfile } from './utils/device-vault.js';
+import { ensureLocalMediaCached } from './utils/media-cache.js';
 import { showToast } from './utils/dom.js';
 import { playNotificationChime } from './utils/ringtone.js';
 import { callManager } from './webrtc/call-manager.js';
@@ -56,6 +57,7 @@ async function hydrateAuthenticatedApp() {
     }
 
     store.patch({ me: sess.user }, 'me');
+    saveDeviceProfile(sess.user).catch(() => {});
 
     // Hydrate phone/device cached chats, messages, and stories immediately before/during network sync
     const cachedVault = await loadDeviceCache(sess.user.id);
@@ -174,6 +176,19 @@ realtimeClient.onEvent(async (evt) => {
     }
     if (store.state.me?.id) {
       appendDeviceMessage(store.state.me.id, evt.conversationId, evt.message);
+    }
+    if (
+      evt.message?.type === 'image' &&
+      evt.message.media &&
+      !evt.message.media.expired &&
+      evt.message.media.downloadUrl &&
+      store.state.settings?.app?.mediaAutoDownload !== false
+    ) {
+      ensureLocalMediaCached(evt.message.media.id, evt.message.media.downloadUrl, {
+        filename: evt.message.media.filename,
+        mimeType: evt.message.media.mimeType,
+        saveToGallery: true,
+      }).catch(() => {});
     }
     if (store.state.activeConversationId === evt.conversationId) {
       await apiRequest(`/api/conversations/${encodeURIComponent(evt.conversationId)}/read`, { method: 'POST' }).catch(() => {});

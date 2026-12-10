@@ -41,6 +41,8 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -510,6 +512,54 @@ class MainActivity : ComponentActivity() {
         return outFile.name
     }
 
+    private fun safeStorageKey(raw: String): String {
+        return raw.replace(Regex("[^a-zA-Z0-9._:-]"), "_").ifBlank { "default" }
+    }
+
+    private fun vaultDir(): File = File(filesDir, "chatx_vault").apply { mkdirs() }
+    private fun mediaVaultDir(): File = File(filesDir, "chatx_media").apply { mkdirs() }
+
+    @Suppress("DEPRECATION")
+    private fun saveImageToPhoneGalleryIfNeeded(safeId: String, filename: String, mimeType: String, bytes: ByteArray): String {
+        val galleryPrefs = getSharedPreferences("chatx_gallery_saved", MODE_PRIVATE)
+        if (galleryPrefs.getBoolean(safeId, false)) return ""
+
+        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "$safeId.jpg" }
+        val cleanMime = if (mimeType.startsWith("image/")) mimeType else "image/jpeg"
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, cleanName)
+                    put(MediaStore.Images.Media.MIME_TYPE, cleanMime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/ChatX")
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        ByteArrayInputStream(bytes).copyTo(out)
+                    }
+                    galleryPrefs.edit().putBoolean(safeId, true).apply()
+                    "Pictures/ChatX/$cleanName"
+                } else {
+                    ""
+                }
+            } else if (hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                val picDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "ChatX").apply {
+                    mkdirs()
+                }
+                val outFile = File(picDir, cleanName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                galleryPrefs.edit().putBoolean(safeId, true).apply()
+                "Pictures/ChatX/$cleanName"
+            } else {
+                ""
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     inner class ChatXNativeBridge {
         private val prefs by lazy { getSharedPreferences("chatx_prefs", MODE_PRIVATE) }
 
@@ -598,6 +648,178 @@ class MainActivity : ComponentActivity() {
             return try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("ChatX", text))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun saveVaultJson(key: String, jsonText: String): Boolean {
+            return try {
+                val safe = safeStorageKey(key)
+                val target = File(vaultDir(), "$safe.json")
+                target.writeText(jsonText, Charsets.UTF_8)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun readVaultJson(key: String): String {
+            return try {
+                val safe = safeStorageKey(key)
+                val target = File(vaultDir(), "$safe.json")
+                if (target.exists()) target.readText(Charsets.UTF_8) else ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun listVaultKeys(prefix: String): String {
+            return try {
+                val safePrefix = safeStorageKey(prefix)
+                val arr = JSONArray()
+                vaultDir().listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".json")) {
+                        val content = file.readText(Charsets.UTF_8)
+                        val obj = JSONObject(content)
+                        val recKey = obj.optString("key", "")
+                        if (prefix.isBlank() || recKey.startsWith(prefix) || file.name.startsWith(safePrefix)) {
+                            arr.put(obj)
+                        }
+                    }
+                }
+                arr.toString()
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteVaultKey(key: String): Boolean {
+            return try {
+                val safe = safeStorageKey(key)
+                File(vaultDir(), "$safe.json").delete()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun clearVaultByPrefix(prefix: String): Boolean {
+            return try {
+                vaultDir().listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".json")) {
+                        if (prefix.isBlank()) {
+                            file.delete()
+                        } else {
+                            val obj = JSONObject(file.readText(Charsets.UTF_8))
+                            val owner = obj.optString("ownerUserId", "")
+                            val recKey = obj.optString("key", "")
+                            if (owner == prefix || recKey.startsWith(prefix)) {
+                                file.delete()
+                            }
+                        }
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun saveInternalMedia(
+            mediaId: String,
+            filename: String,
+            mimeType: String,
+            base64Data: String,
+            saveToGallery: Boolean
+        ): String {
+            return try {
+                val safeId = safeStorageKey(mediaId)
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val cleanName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "$safeId.jpg" }
+                val cleanMime = if (mimeType.isNotBlank()) mimeType else "image/jpeg"
+
+                val binFile = File(mediaVaultDir(), "$safeId.bin")
+                FileOutputStream(binFile).use { it.write(bytes) }
+
+                val meta = JSONObject().apply {
+                    put("mediaId", mediaId)
+                    put("filename", cleanName)
+                    put("mimeType", cleanMime)
+                    put("sizeBytes", bytes.size)
+                    put("savedAt", System.currentTimeMillis())
+                }
+                File(mediaVaultDir(), "$safeId.json").writeText(meta.toString(), Charsets.UTF_8)
+
+                val galleryPath = if (saveToGallery) {
+                    saveImageToPhoneGalleryIfNeeded(safeId, cleanName, cleanMime, bytes)
+                } else {
+                    ""
+                }
+                if (galleryPath.isNotEmpty()) galleryPath else "Internal/ChatX/$cleanName"
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun loadInternalMedia(mediaId: String): String {
+            return try {
+                val safeId = safeStorageKey(mediaId)
+                val binFile = File(mediaVaultDir(), "$safeId.bin")
+                val metaFile = File(mediaVaultDir(), "$safeId.json")
+                if (!binFile.exists()) return ""
+                val meta = if (metaFile.exists()) JSONObject(metaFile.readText(Charsets.UTF_8)) else JSONObject()
+                meta.put("mediaId", mediaId)
+                meta.put("base64", Base64.encodeToString(binFile.readBytes(), Base64.NO_WRAP))
+                meta.toString()
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteInternalMedia(mediaId: String): Boolean {
+            return try {
+                val safeId = safeStorageKey(mediaId)
+                File(mediaVaultDir(), "$safeId.bin").delete()
+                File(mediaVaultDir(), "$safeId.json").delete()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun getInternalMediaStats(): String {
+            return try {
+                var count = 0
+                var totalBytes = 0L
+                mediaVaultDir().listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.endsWith(".bin")) {
+                        count += 1
+                        totalBytes += f.length()
+                    }
+                }
+                JSONObject().apply {
+                    put("count", count)
+                    put("totalBytes", totalBytes)
+                }.toString()
+            } catch (_: Exception) {
+                "{\"count\":0,\"totalBytes\":0}"
+            }
+        }
+
+        @JavascriptInterface
+        fun clearAllInternalMedia(): Boolean {
+            return try {
+                mediaVaultDir().listFiles()?.forEach { it.delete() }
                 true
             } catch (_: Exception) {
                 false

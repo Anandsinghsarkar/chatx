@@ -12,7 +12,7 @@ import {
   openModal,
   showToast,
 } from '../utils/dom.js';
-import { deleteLocalMedia, ensureLocalMediaCached, getLocalMediaRecord, saveLocalMedia } from '../utils/media-cache.js';
+import { deleteLocalMedia, ensureLocalMediaCached, getCachedMediaObjectUrl, getLocalMediaRecord, saveLocalMedia } from '../utils/media-cache.js';
 import { deleteMessageLocally, markConversationClearedLocally } from '../utils/device-vault.js';
 import { callManager } from '../webrtc/call-manager.js';
 import { loadMessages, openConversation, refreshConversations } from './nav-actions.js';
@@ -272,20 +272,27 @@ export function renderChatScreen(container, { onBack }) {
   const listEl = container.querySelector('#messages-scroll');
   listEl.scrollTop = listEl.scrollHeight;
 
-  // Auto-save active chat images to phone/device IndexedDB vault so they survive 24h HF cloud expiry
-  if (store.state.settings?.app?.mediaAutoDownload !== false) {
-    container.querySelectorAll('[data-auto-cache-id]').forEach(async (img) => {
-      const mediaId = img.getAttribute('data-auto-cache-id');
-      const url = img.getAttribute('data-auto-cache-url');
-      const fname = img.getAttribute('data-auto-cache-fname');
-      const mime = img.getAttribute('data-auto-cache-mime');
-      const rec = await ensureLocalMediaCached(mediaId, url, { filename: fname, mimeType: mime }).catch(() => null);
+  // Hydrate & auto-save active chat images to phone internal storage so they work offline & after 24h cloud expiry
+  const autoSaveMedia = store.state.settings?.app?.mediaAutoDownload !== false;
+  container.querySelectorAll('[data-auto-cache-id]').forEach(async (img) => {
+    const mediaId = img.getAttribute('data-auto-cache-id');
+    const url = img.getAttribute('data-auto-cache-url');
+    const fname = img.getAttribute('data-auto-cache-fname');
+    const mime = img.getAttribute('data-auto-cache-mime');
+    let localUrl = await getCachedMediaObjectUrl(mediaId).catch(() => '');
+    if (!localUrl && autoSaveMedia) {
+      const rec = await ensureLocalMediaCached(mediaId, url, { filename: fname, mimeType: mime, saveToGallery: true }).catch(() => null);
       if (rec?.blob) {
-        const btn = img.parentElement?.querySelector(`[data-save-local="${CSS.escape(mediaId)}"]`);
-        if (btn) btn.textContent = 'Saved on Device ✓';
+        localUrl = await getCachedMediaObjectUrl(mediaId).catch(() => '');
       }
-    });
-  }
+    }
+    if (localUrl) {
+      img.src = localUrl;
+      img.setAttribute('data-preview-url', localUrl);
+      const btn = img.parentElement?.querySelector(`[data-save-local="${CSS.escape(mediaId)}"]`);
+      if (btn) btn.textContent = window.ChatXNative ? 'Saved in Phone Storage ✓' : 'Saved on Device ✓';
+    }
+  });
 
   // Hydrate locally cached downloaded copies for expired images
   container.querySelectorAll('[data-local-media]').forEach(async (box) => {
@@ -566,6 +573,11 @@ export function renderChatScreen(container, { onBack }) {
     if (!file) return;
     try {
       const uploaded = await uploadImageFile(file, { purpose: 'chat_image', conversationId: convId });
+      await saveLocalMedia(uploaded.mediaId, file, {
+        filename: file.name || 'chat-image.jpg',
+        mimeType: file.type || 'image/jpeg',
+        saveToGallery: true,
+      }).catch(() => {});
       await apiRequest(`/api/conversations/${encodeURIComponent(convId)}/messages`, {
         method: 'POST',
         json: {

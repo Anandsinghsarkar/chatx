@@ -7,9 +7,25 @@
 
 const VAULT_DB_NAME = 'chatx_device_vault_v1';
 const VAULT_STORE = 'records';
+let persistRequested = false;
+
+function requestPersistentQuotaOnce() {
+  if (persistRequested) return;
+  persistRequested = true;
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+function getNativeBridge() {
+  return typeof window !== 'undefined' ? window.ChatXNative || null : null;
+}
 
 function openVaultDb() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  requestPersistentQuotaOnce();
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(VAULT_DB_NAME, 1);
     req.onupgradeneeded = () => {
@@ -25,43 +41,107 @@ function openVaultDb() {
 
 async function getRecord(key) {
   const db = await openVaultDb();
-  if (!db) return null;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(VAULT_STORE, 'readonly');
-    const req = tx.objectStore(VAULT_STORE).get(key);
-    req.onsuccess = () => resolve(req.result?.value ?? null);
-    req.onerror = () => reject(req.error);
-  });
+  let val = null;
+  if (db) {
+    val = await new Promise((resolve, reject) => {
+      const tx = db.transaction(VAULT_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_STORE).get(key);
+      req.onsuccess = () => resolve(req.result?.value ?? null);
+      req.onerror = () => reject(req.error);
+    }).catch(() => null);
+  }
+  if (val === null) {
+    const raw = getNativeBridge()?.readVaultJson?.(key);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        val = parsed?.value ?? null;
+        if (db && val !== null) {
+          putRecord(key, parsed.ownerUserId || null, val, { skipNative: true }).catch(() => {});
+        }
+      } catch {
+        // ignore corrupt file
+      }
+    }
+  }
+  return val;
 }
 
-async function putRecord(key, ownerUserId, value) {
+async function putRecord(key, ownerUserId, value, { skipNative = false } = {}) {
+  const payload = {
+    key,
+    ownerUserId,
+    value,
+    updatedAt: Date.now(),
+  };
+  if (!skipNative) {
+    const native = getNativeBridge();
+    if (native?.saveVaultJson) {
+      try {
+        native.saveVaultJson(key, JSON.stringify(payload));
+      } catch {
+        // ignore native mirror errors
+      }
+    }
+  }
   const db = await openVaultDb();
-  if (!db) return false;
+  if (!db) return Boolean(getNativeBridge()?.saveVaultJson);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(VAULT_STORE, 'readwrite');
-    tx.objectStore(VAULT_STORE).put({
-      key,
-      ownerUserId,
-      value,
-      updatedAt: Date.now(),
-    });
+    tx.objectStore(VAULT_STORE).put(payload);
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error);
   });
 }
 
 async function getAllOwnerRecords(ownerUserId) {
+  const byKey = new Map();
   const db = await openVaultDb();
-  if (!db) return [];
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(VAULT_STORE, 'readonly');
-    const req = tx.objectStore(VAULT_STORE).getAll();
-    req.onsuccess = () => {
-      const all = req.result || [];
-      resolve(ownerUserId ? all.filter((r) => r.ownerUserId === ownerUserId) : all);
-    };
-    req.onerror = () => reject(req.error);
-  });
+  if (db) {
+    const idbRows = await new Promise((resolve, reject) => {
+      const tx = db.transaction(VAULT_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_STORE).getAll();
+      req.onsuccess = () => {
+        const all = req.result || [];
+        resolve(ownerUserId ? all.filter((r) => r.ownerUserId === ownerUserId) : all);
+      };
+      req.onerror = () => reject(req.error);
+    }).catch(() => []);
+    for (const r of idbRows) {
+      if (r?.key) byKey.set(r.key, r);
+    }
+  }
+
+  const native = getNativeBridge();
+  if (native?.listVaultKeys) {
+    try {
+      const nativeRows = JSON.parse(native.listVaultKeys('') || '[]');
+      for (const r of nativeRows) {
+        if (!r?.key) continue;
+        if (ownerUserId && r.ownerUserId !== ownerUserId) continue;
+        const existing = byKey.get(r.key);
+        if (!existing || Number(r.updatedAt || 0) > Number(existing.updatedAt || 0)) {
+          byKey.set(r.key, r);
+          if (db) {
+            putRecord(r.key, r.ownerUserId || ownerUserId, r.value, { skipNative: true }).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // ignore native list error
+    }
+  }
+
+  return Array.from(byKey.values());
+}
+
+export async function saveDeviceProfile(user) {
+  if (!user?.id) return false;
+  try {
+    return await putRecord(`profile:${user.id}`, user.id, user);
+  } catch {
+    return false;
+  }
 }
 
 export async function loadDeviceCache(ownerUserId) {
@@ -207,6 +287,11 @@ export async function markConversationDeletedLocally(ownerUserId, conversationId
         tx.onerror = resolve;
       });
     }
+    try {
+      getNativeBridge()?.deleteVaultKey?.(`messages:${ownerUserId}:${conversationId}`);
+    } catch {
+      // ignore
+    }
   } catch {
     // ignore
   }
@@ -267,6 +352,11 @@ export async function getDeviceVaultStats(ownerUserId) {
 }
 
 export async function clearDeviceVault(ownerUserId = null) {
+  try {
+    getNativeBridge()?.clearVaultByPrefix?.(ownerUserId || '');
+  } catch {
+    // ignore
+  }
   const db = await openVaultDb();
   if (!db) return true;
   if (!ownerUserId) {

@@ -2,7 +2,7 @@ import { apiRequest, uploadImageFile } from '../api/client.js';
 import { store } from '../state/store.js';
 import { saveDeviceStatuses } from '../utils/device-vault.js';
 import { confirmDialog, esc, formatShortTime, icon, initials, openModal, showToast } from '../utils/dom.js';
-import { ensureLocalMediaCached, getLocalMediaRecord } from '../utils/media-cache.js';
+import { ensureLocalMediaCached, getLocalMediaRecord, saveLocalMedia } from '../utils/media-cache.js';
 
 /**
  * Status Section (24-hour image status updates, Recent/Viewed/Muted updates,
@@ -158,6 +158,11 @@ function openAddStatusModal() {
 
         try {
           const uploaded = await uploadImageFile(file, { purpose: 'status_image' });
+          await saveLocalMedia(uploaded.mediaId, file, {
+            filename: file.name || 'status.jpg',
+            mimeType: file.type || 'image/jpeg',
+            saveToGallery: false,
+          }).catch(() => {});
           await apiRequest('/api/statuses', {
             method: 'POST',
             json: {

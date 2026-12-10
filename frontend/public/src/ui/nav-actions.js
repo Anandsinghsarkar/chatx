@@ -2,6 +2,42 @@ import { apiRequest } from '../api/client.js';
 import { store } from '../state/store.js';
 import { mergeAndSaveConversationMessages, saveDeviceConversations } from '../utils/device-vault.js';
 import { showToast } from '../utils/dom.js';
+import { ensureLocalMediaCached } from '../utils/media-cache.js';
+
+let lastBackgroundVaultSyncAt = 0;
+
+/**
+ * Gently pre-caches messages and non-expired chat images for recent conversations into
+ * local/internal phone storage so no data is lost after 24h cloud deletion.
+ */
+async function syncRecentChatsAndMediaToDevice(conversations) {
+  const meId = store.state.me?.id;
+  if (!meId || !Array.isArray(conversations) || conversations.length === 0) return;
+  if (store.state.settings?.app?.mediaAutoDownload === false) return;
+  const now = Date.now();
+  if (now - lastBackgroundVaultSyncAt < 45_000) return;
+  lastBackgroundVaultSyncAt = now;
+
+  for (const conv of conversations.slice(0, 10)) {
+    if (!conv?.id) continue;
+    try {
+      const res = await apiRequest(`/api/conversations/${encodeURIComponent(conv.id)}/messages?limit=40`);
+      const merged = await mergeAndSaveConversationMessages(meId, conv.id, res.messages || []);
+      store.state.messagesByConv.set(conv.id, merged);
+      for (const m of merged.slice(-20)) {
+        if (m?.type === 'image' && m.media && !m.media.expired && m.media.downloadUrl) {
+          await ensureLocalMediaCached(m.media.id, m.media.downloadUrl, {
+            filename: m.media.filename,
+            mimeType: m.media.mimeType,
+            saveToGallery: true,
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // ignore transient background sync error
+    }
+  }
+}
 
 /**
  * Refreshes the user's conversation list matching the active filter/search,
@@ -16,6 +52,7 @@ export async function refreshConversations() {
     let list = res.conversations || [];
     if (chatFilter === 'all' && !chatSearch && me?.id) {
       list = await saveDeviceConversations(me.id, list);
+      syncRecentChatsAndMediaToDevice(list).catch(() => {});
     }
     store.patch({ conversations: list }, 'chats');
   } catch {
@@ -43,6 +80,17 @@ export async function loadMessages(conversationId, q = '') {
     }
     store.state.messagesByConv.set(conversationId, msgs);
     store.state.pinnedByConv.set(conversationId, res.pinnedMessages || []);
+    if (store.state.settings?.app?.mediaAutoDownload !== false) {
+      for (const m of msgs.slice(-30)) {
+        if (m?.type === 'image' && m.media && !m.media.expired && m.media.downloadUrl) {
+          ensureLocalMediaCached(m.media.id, m.media.downloadUrl, {
+            filename: m.media.filename,
+            mimeType: m.media.mimeType,
+            saveToGallery: true,
+          }).catch(() => {});
+        }
+      }
+    }
     await apiRequest(`/api/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'POST' }).catch(() => {});
     store.emit('messages');
   } catch (err) {
