@@ -94,6 +94,20 @@ describe('Media Validation, Signed Private Access, 24h Expiry & Retry Cleanup', 
     assert.equal(mp4Res.status, 415);
   });
 
+  it('keeps chat image attachments available after 24 hours', async () => {
+    const up = await uploadRaw(u1.idToken, makeMinimalPngBytes(), 'image/png', 'permanent-chat.png', 'chat_image');
+    assert.equal(up.status, 201);
+    assert.equal(up.data.expiresAt, null);
+
+    const future24h = Date.now() + 24 * 60 * 60 * 1000 + 5000;
+    const sweep = await ctx.app.mediaService.runCleanupSweep(future24h);
+    assert.equal(sweep.deletedExpired, 0);
+
+    const download = await fetch(`${ctx.baseUrl}${up.data.downloadUrl}`);
+    assert.equal(download.status, 200);
+    assert.deepEqual(new Uint8Array(await download.arrayBuffer()), makeMinimalPngBytes());
+  });
+
   it('expires status media after 24h, retries failed deletions, and cleans incomplete uploads', async () => {
     const up = await uploadRaw(u1.idToken, makeMinimalPngBytes(), 'image/png', 'ephemeral.png', 'status_image');
     assert.equal(up.status, 201);
