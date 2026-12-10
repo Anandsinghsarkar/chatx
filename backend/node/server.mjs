@@ -114,7 +114,7 @@ export function buildConfig(overrides = {}) {
     firebaseWebApiKey: resolvedWebApiKey,
     firestoreSyncEnabled:
       overrides.firestoreSyncEnabled ??
-      (env.FIRESTORE_SYNC_ENABLED !== undefined ? env.FIRESTORE_SYNC_ENABLED === 'true' : Boolean(resolvedProjectId)),
+      (env.FIRESTORE_SYNC_ENABLED !== undefined ? env.FIRESTORE_SYNC_ENABLED === 'true' : false),
     firestoreStrict: overrides.firestoreStrict ?? env.FIRESTORE_STRICT === 'true',
     firestoreDatabaseId: overrides.firestoreDatabaseId ?? env.FIRESTORE_DATABASE_ID ?? '(default)',
     firestoreBaseUrl: overrides.firestoreBaseUrl ?? env.FIRESTORE_BASE_URL ?? 'https://firestore.googleapis.com/v1',
