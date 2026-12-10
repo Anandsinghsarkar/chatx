@@ -81,6 +81,7 @@ describe('Hugging Face Private Chat Data Sync & Cold-Start Restore', () => {
     assert.equal(config.sqliteDbPath, ':memory:');
     assert.equal(config.storageMode, 'huggingface');
     assert.equal(config.firestoreSyncEnabled, false);
+    assert.equal(config.hfDataStrict, true);
   });
 
   it('ignores ephemeral presence and rate-limit tables in SQL durability filter', () => {
