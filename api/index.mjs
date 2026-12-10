@@ -11,8 +11,12 @@ export default async function handler(req, res) {
     const url = new URL(req.url || '/', `${protocol}://${host}`);
     const headers = new Headers();
 
+    const hopByHopHeaders = new Set([
+      'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+      'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
+    ]);
     for (const [name, value] of Object.entries(req.headers || {})) {
-      if (value === undefined) continue;
+      if (value === undefined || hopByHopHeaders.has(name.toLowerCase())) continue;
       headers.set(name, Array.isArray(value) ? value.join(', ') : String(value));
     }
 
