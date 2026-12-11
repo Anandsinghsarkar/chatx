@@ -250,6 +250,7 @@ realtimeClient.onEvent(async (evt) => {
     playNotificationChime(evt.sound || 'chime');
     if (evt.category !== 'message' || store.state.activeConversationId !== evt.conversationId) {
       showToast(`${evt.title}: ${evt.body}`, 'info');
+      window.ChatXNative?.showNotification?.(evt.title || 'ChatX', evt.body || '', evt.category || 'message');
     }
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState === 'hidden') {
       new Notification(evt.title, { body: evt.body, icon: '/icons/chatx-logo.svg' });
@@ -263,17 +264,55 @@ realtimeClient.onEvent(async (evt) => {
   }
 });
 
+const PACKAGED_FALLBACK_PUBLIC_CONFIG = {
+  appName: 'ChatX',
+  chatmailDomain: 'chatx',
+  authMode: 'firebase',
+  realtimeTransport: 'http-sync',
+  firebase: {
+    configured: true,
+    projectId: 'cchatx',
+    apiKey: 'AIzaSyDC-IUbxmjbBoC23K8433jxxlMLf8vvhNM',
+  },
+  storage: {
+    mode: 'huggingface',
+    chatDataBackupEnabled: true,
+    maxImageBytes: 5 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    expiryHours: 24,
+  },
+  appDownload: {
+    androidApkUrl: '/downloads/ChatX-Android.apk',
+    version: '1.1.0',
+  },
+};
+
 async function bootstrap() {
   try {
     if ('serviceWorker' in navigator && !isPackagedAppShell()) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
-    try {
-      const pubCfg = await apiRequest('/api/public-config', { timeoutMs: 4500 }, { auth: false });
-      store.patch({ publicConfig: pubCfg }, 'config');
-      authClient.setPublicConfig(pubCfg);
-    } catch {
-      showToast('Connecting to ChatX server failed or timed out. Check Server URL.', 'error');
+
+    if (isPackagedAppShell()) {
+      // Seed packaged Firebase public config immediately so native app opens without waiting on network cold starts
+      store.patch({ publicConfig: PACKAGED_FALLBACK_PUBLIC_CONFIG }, 'config');
+      authClient.setPublicConfig(PACKAGED_FALLBACK_PUBLIC_CONFIG);
+      apiRequest('/api/public-config', { timeoutMs: 12000 }, { auth: false })
+        .then((pubCfg) => {
+          if (pubCfg) {
+            store.patch({ publicConfig: pubCfg }, 'config');
+            authClient.setPublicConfig(pubCfg);
+          }
+        })
+        .catch(() => {});
+    } else {
+      try {
+        const pubCfg = await apiRequest('/api/public-config', { timeoutMs: 8000 }, { auth: false });
+        store.patch({ publicConfig: pubCfg }, 'config');
+        authClient.setPublicConfig(pubCfg);
+      } catch {
+        showToast('Connecting to ChatX server failed or timed out. Check Server URL.', 'error');
+      }
     }
 
     const session = authClient.getSession();

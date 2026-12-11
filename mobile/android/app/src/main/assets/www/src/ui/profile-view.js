@@ -133,6 +133,14 @@ export function openQrScannerModal(onOpenChat) {
       };
 
       card.querySelector('#btn-start-cam').addEventListener('click', async () => {
+        if (window.ChatXNative?.openQrScanner) {
+          window.__chatxNativeQrCallback = async (rawCode) => {
+            window.__chatxNativeQrCallback = null;
+            if (rawCode) await handleDecodedCode(rawCode);
+          };
+          window.ChatXNative.openQrScanner();
+          return;
+        }
         try {
           stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
           video.srcObject = stream;

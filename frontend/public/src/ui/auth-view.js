@@ -181,12 +181,12 @@ export function renderAuthScreen(root, onAuthenticated) {
               !window.ChatXNative
                 ? `
               <div style="background:rgba(21,101,192,0.08);border:1px solid var(--cx-border);border-radius:14px;padding:12px">
-                <div style="font-weight:700;font-size:0.92rem;color:var(--cx-blue);margin-bottom:4px">ChatX Real Android App (v1.0.0)</div>
+                <div style="font-weight:700;font-size:0.92rem;color:var(--cx-blue);margin-bottom:4px">ChatX Real Android App (v${esc(cfg?.appDownload?.version || '1.1.0')})</div>
                 <div style="font-size:0.78rem;color:var(--cx-text-muted);margin-bottom:8px">
-                  Supports Android 9–16 · Chats, Audio/Video Calls, Stories, QR &amp; Phone Internal Storage
+                  Supports Android 9–16 · Firebase SDK, ML Kit QR, Audio/Video Calls, Stories &amp; Phone Internal Storage
                 </div>
-                <a class="btn btn-primary btn-sm btn-block" id="btn-download-apk" href="${esc(resolveApiUrl(cfg?.appDownload?.androidApkUrl || '/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.0.0.apk" style="text-decoration:none">
-                  ⬇ Download ChatX APK (2.9 MB)
+                <a class="btn btn-primary btn-sm btn-block" id="btn-download-apk" href="${esc(resolveApiUrl(cfg?.appDownload?.androidApkUrl || '/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v${esc(cfg?.appDownload?.version || '1.1.0')}.apk" style="text-decoration:none">
+                  ⬇ Download ChatX APK${cfg?.appDownload?.sizeBytes ? ` (${(cfg.appDownload.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : ''}
                 </a>
               </div>
             `

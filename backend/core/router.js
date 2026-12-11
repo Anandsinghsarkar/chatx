@@ -134,7 +134,8 @@ export function createApiRouter(ctx) {
           vapidPublicKey: config.vapidPublicKey || null,
           appDownload: {
             androidApkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
-            version: '1.0.0',
+            version: '1.1.0',
+            sizeBytes: 24366154,
             minAndroid: 'Android 9 (API 28)',
             maxAndroid: 'Android 16 (API 36)',
           },
@@ -144,14 +145,14 @@ export function createApiRouter(ctx) {
       if (method === 'GET' && path === '/api/app/download-info') {
         return jsonResponse({
           appName: 'ChatX',
-          version: '1.0.0',
+          version: '1.1.0',
           platform: 'android',
           packageId: 'com.anand.chatx',
           minAndroid: 'Android 9 (API 28)',
           maxAndroid: 'Android 16 (API 36)',
           apkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
-          fileName: 'ChatX-Android-v1.0.0.apk',
-          sizeBytes: 2985345,
+          fileName: 'ChatX-Android-v1.1.0.apk',
+          sizeBytes: 24366154,
           ready: Boolean(config.hfToken),
         });
       }
@@ -159,12 +160,12 @@ export function createApiRouter(ctx) {
       if ((method === 'GET' || method === 'HEAD') && (path === '/downloads/ChatX-Android.apk' || path === '/api/download')) {
         const apkMeta = {
           appName: 'ChatX',
-          version: '1.0.0',
+          version: '1.1.0',
           packageId: 'com.anand.chatx',
           minAndroid: 'Android 9 (API 28)',
           maxAndroid: 'Android 16 (API 36)',
-          fileName: 'ChatX-Android-v1.0.0.apk',
-          sizeBytes: 2985345,
+          fileName: 'ChatX-Android-v1.1.0.apk',
+          sizeBytes: 24366154,
           downloadUrl: '/downloads/ChatX-Android.apk',
           ready: Boolean(config.hfToken),
         };
@@ -176,9 +177,9 @@ export function createApiRouter(ctx) {
             status: 200,
             headers: {
               'Content-Type': 'application/vnd.android.package-archive',
-              'Content-Disposition': 'attachment; filename="ChatX-Android-v1.0.0.apk"',
+              'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
               'Content-Length': String(apkMeta.sizeBytes),
-              'Cache-Control': 'public, max-age=3600',
+              'Cache-Control': 'public, max-age=300',
             },
           });
         }
@@ -192,7 +193,7 @@ export function createApiRouter(ctx) {
           repoType === 'model'
             ? `${config.hfApiBaseUrl || 'https://huggingface.co'}/${repoId}/resolve/main`
             : `${config.hfApiBaseUrl || 'https://huggingface.co'}/${plural}/${repoId}/resolve/main`;
-        const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.0.0.apk`;
+        const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.1.0.apk`;
 
         const probe = await fetch(targetUrl, {
           method: 'GET',
@@ -203,7 +204,16 @@ export function createApiRouter(ctx) {
         if (probe.status >= 300 && probe.status < 400) {
           const location = probe.headers.get('location');
           if (location) {
-            upstream = await fetch(new URL(location, targetUrl).toString());
+            const signedUrl = new URL(location, targetUrl).toString();
+            // Redirect to the short-lived signed LFS CDN URL so large APKs bypass serverless body size caps without exposing HF_TOKEN
+            return new Response(null, {
+              status: 302,
+              headers: {
+                Location: signedUrl,
+                'Cache-Control': 'no-store',
+                'Referrer-Policy': 'no-referrer',
+              },
+            });
           }
         }
         if (!upstream.ok || !upstream.body) {
@@ -211,9 +221,9 @@ export function createApiRouter(ctx) {
         }
         const dlHeaders = new Headers({
           'Content-Type': 'application/vnd.android.package-archive',
-          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.0.0.apk"',
+          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
           'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'public, max-age=3600',
+          'Cache-Control': 'public, max-age=300',
         });
         const cl = upstream.headers.get('content-length');
         if (cl) dlHeaders.set('Content-Length', cl);

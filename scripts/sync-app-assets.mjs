@@ -13,7 +13,8 @@ const ANDROID_GOOGLE_SERVICES_SRC = path.join(ROOT_DIR, 'mobile', 'capacitor', '
 const ANDROID_GOOGLE_SERVICES_DEST = path.join(ROOT_DIR, 'mobile', 'android', 'app', 'google-services.json');
 const ELECTRON_WWW_DIR = path.join(ROOT_DIR, 'desktop', 'electron', 'www');
 const ELECTRON_ICON_DIR = path.join(ROOT_DIR, 'desktop', 'electron', 'icons');
-const ANDROID_APK_SRC = path.join(ROOT_DIR, 'mobile', 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+const ANDROID_RELEASE_APK_SRC = path.join(ROOT_DIR, 'mobile', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+const ANDROID_DEBUG_APK_SRC = path.join(ROOT_DIR, 'mobile', 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 const WEB_APK_DOWNLOAD_DEST = path.join(PUBLIC_DIR, 'downloads', 'ChatX-Android.apk');
 
 const CRC_TABLE = (() => {
@@ -215,8 +216,13 @@ function main() {
     writeFileEnsuringDir(path.join(ANDROID_RES_DIR, folder, 'ic_launcher_round.png'), renderChatxIconPng(size, { round: true }));
   }
 
-  if (fs.existsSync(ANDROID_APK_SRC)) {
-    writeFileEnsuringDir(WEB_APK_DOWNLOAD_DEST, fs.readFileSync(ANDROID_APK_SRC));
+  const apkSrc = fs.existsSync(ANDROID_RELEASE_APK_SRC)
+    ? ANDROID_RELEASE_APK_SRC
+    : fs.existsSync(ANDROID_DEBUG_APK_SRC)
+      ? ANDROID_DEBUG_APK_SRC
+      : null;
+  if (apkSrc) {
+    writeFileEnsuringDir(WEB_APK_DOWNLOAD_DEST, fs.readFileSync(apkSrc));
   }
 
   mirrorDirectory(PUBLIC_DIR, ANDROID_WWW_DIR);

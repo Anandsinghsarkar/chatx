@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.DownloadManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -11,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -19,47 +21,101 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.activity.ComponentActivity
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import com.google.firebase.FirebaseApp
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URLConnection
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var statusBarSpacer: View
+    private lateinit var contentContainer: FrameLayout
     private lateinit var bottomSpacer: View
-    private lateinit var webView: WebView
+    private lateinit var errorOverlay: LinearLayout
+    private lateinit var errorMessageView: TextView
+    private var webView: WebView? = null
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraFile: File? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var isDarkThemeUi: Boolean = false
+    private var notificationPermissionPrompted = false
+
+    private val notifCounter = AtomicInteger(100)
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val assetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            .setDomain("appassets.androidplatform.net")
+            .addPathHandler("/", WebViewAssetLoader.PathHandler { path ->
+                servePackagedAsset(path)
+            })
+            .build()
+    }
+
+    private val qrScannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val code = result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_RESULT)
+            if (!code.isNullOrBlank()) {
+                val quoted = JSONObject.quote(code)
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "window.__chatxNativeQrCallback && window.__chatxNativeQrCallback($quoted);",
+                        null
+                    )
+                }
+            }
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -103,6 +159,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.parseColor("#1565C0")),
             navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.parseColor("#0F172A"))
@@ -116,19 +173,50 @@ class MainActivity : ComponentActivity() {
         statusBarSpacer = View(this).apply {
             setBackgroundColor(Color.parseColor("#1565C0"))
         }
-        webView = WebView(this)
-        if (BuildConfig.DEBUG) {
-            WebView.setWebContentsDebuggingEnabled(true)
+        contentContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#F4F7FB"))
         }
         bottomSpacer = View(this).apply {
             setBackgroundColor(Color.WHITE)
         }
 
+        // Native fallback overlay (never shows blank screen if WebView fails/crashes)
+        errorOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#F4F7FB"))
+            setPadding(48, 48, 48, 48)
+            visibility = View.GONE
+        }
+        val errTitle = TextView(this).apply {
+            text = "ChatX could not load right now"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#0F172A"))
+            gravity = Gravity.CENTER
+        }
+        errorMessageView = TextView(this).apply {
+            text = "Tap Retry below to reload your secure workspace."
+            textSize = 14f
+            setTextColor(Color.parseColor("#475569"))
+            gravity = Gravity.CENTER
+            setPadding(0, 16, 0, 32)
+        }
+        val retryBtn = Button(this).apply {
+            text = "Reload ChatX"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1565C0"))
+            setOnClickListener {
+                errorOverlay.visibility = View.GONE
+                loadAppUrl(intent)
+            }
+        }
+        errorOverlay.addView(errTitle)
+        errorOverlay.addView(errorMessageView)
+        errorOverlay.addView(retryBtn)
+
         rootLayout.addView(statusBarSpacer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0))
-        rootLayout.addView(
-            webView,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        rootLayout.addView(contentContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         rootLayout.addView(bottomSpacer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0))
         setContentView(rootLayout)
 
@@ -149,24 +237,78 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
-        webView.settings.apply {
+        val wv = try {
+            WebView(this)
+        } catch (err: Throwable) {
+            contentContainer.addView(
+                errorOverlay,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+            errorMessageView.text = "Android WebView is unavailable or updating (${err.javaClass.simpleName}). Update Android System WebView from Play Store and tap Reload."
+            errorOverlay.visibility = View.VISIBLE
+            return
+        }
+
+        webView = wv
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+
+        contentContainer.addView(
+            wv,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        contentContainer.addView(
+            errorOverlay,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
+        configureWebView(wv)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val activeWv = webView
+                if (activeWv == null) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                activeWv.evaluateJavascript("(function(){return window.chatxHandleBack ? window.chatxHandleBack() : false;})()") { result ->
+                    if (result != "true") {
+                        if (activeWv.canGoBack()) {
+                            activeWv.goBack()
+                        } else {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                        }
+                    }
+                }
+            }
+        })
+
+        loadAppUrl(intent)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(wv: WebView) {
+        wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
             userAgentString = "$userAgentString ChatXAndroid/${BuildConfig.VERSION_NAME} AndroidSDK/${Build.VERSION.SDK_INT}"
         }
 
-        webView.addJavascriptInterface(ChatXNativeBridge(), "ChatXNative")
+        wv.addJavascriptInterface(ChatXNativeBridge(), "ChatXNative")
 
-        webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            if (url.startsWith("http://") || url.startsWith("https://")) {
+        wv.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            if (url.startsWith("https://") || url.startsWith("http://")) {
                 try {
                     val req = DownloadManager.Request(Uri.parse(url)).apply {
                         if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
@@ -184,7 +326,7 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        webView.webViewClient = object : WebViewClient() {
+        wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView,
                 request: WebResourceRequest
@@ -198,7 +340,7 @@ class MainActivity : ComponentActivity() {
                         )
                         return WebResourceResponse("text/plain", "UTF-8", 204, "No Content", cors, ByteArrayInputStream(ByteArray(0)))
                     }
-                    return servePackagedAsset(request.url.path ?: "/")
+                    return assetLoader.shouldInterceptRequest(request.url)
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -214,9 +356,38 @@ class MainActivity : ComponentActivity() {
                 }
                 return false
             }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                errorOverlay.visibility = View.GONE
+                if (!notificationPermissionPrompted) {
+                    notificationPermissionPrompted = true
+                    requestGentleStartupPermissions()
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    errorMessageView.text = "Unable to display local ChatX UI (${error?.description ?: "Error"}). Tap Reload ChatX."
+                    errorOverlay.visibility = View.VISIBLE
+                }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                errorMessageView.text = "Display engine restarted cleanly. Tap Reload ChatX."
+                errorOverlay.visibility = View.VISIBLE
+                return true
+            }
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
+        wv.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     handleWebPermissionRequest(request)
@@ -262,24 +433,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                webView.evaluateJavascript("(function(){return window.chatxHandleBack ? window.chatxHandleBack() : false;})()") { result ->
-                    if (result != "true") {
-                        if (webView.canGoBack()) {
-                            webView.goBack()
-                        } else {
-                            isEnabled = false
-                            onBackPressedDispatcher.onBackPressed()
-                        }
-                    }
-                }
-            }
-        })
-
-        requestRuntimePermissionsIfNeeded()
-        loadAppUrl(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -374,14 +527,14 @@ class MainActivity : ComponentActivity() {
     private fun loadAppUrl(intent: Intent?) {
         val baseUrl = "https://appassets.androidplatform.net/index.html"
         val hash = extractDeepLinkHash(intent)
-        webView.loadUrl(if (hash.isNotEmpty()) "$baseUrl$hash" else baseUrl)
+        webView?.loadUrl(if (hash.isNotEmpty()) "$baseUrl$hash" else baseUrl)
     }
 
     private fun handleDeepLinkIntent(intent: Intent?) {
         val hash = extractDeepLinkHash(intent)
         if (hash.isNotEmpty()) {
             val escaped = hash.replace("'", "")
-            webView.evaluateJavascript("window.location.hash = '$escaped';", null)
+            webView?.evaluateJavascript("window.location.hash = '$escaped';", null)
         }
     }
 
@@ -398,13 +551,8 @@ class MainActivity : ComponentActivity() {
         return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun requestRuntimePermissionsIfNeeded() {
+    private fun requestGentleStartupPermissions() {
         val needed = mutableListOf<String>()
-        if (!hasPermission(Manifest.permission.CAMERA)) needed.add(Manifest.permission.CAMERA)
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) needed.add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
-            needed.add(Manifest.permission.BLUETOOTH_CONNECT)
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -582,6 +730,68 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun getAppVersion(): String = BuildConfig.VERSION_NAME
+
+        @JavascriptInterface
+        fun getFirebaseReady(): Boolean {
+            return try {
+                FirebaseApp.getApps(this@MainActivity).isNotEmpty()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun openQrScanner(): Boolean {
+            runOnUiThread {
+                qrScannerLauncher.launch(Intent(this@MainActivity, QrScannerActivity::class.java))
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun showNotification(title: String, body: String, category: String) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+                    return
+                }
+                val channel = when (category) {
+                    "call" -> ChatXApplication.CHANNEL_CALLS
+                    "group" -> ChatXApplication.CHANNEL_GROUPS
+                    else -> ChatXApplication.CHANNEL_MESSAGES
+                }
+                val openIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val pi = PendingIntent.getActivity(
+                    this@MainActivity,
+                    0,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val notif = NotificationCompat.Builder(this@MainActivity, channel)
+                    .setSmallIcon(R.mipmap.ic_launcher_round)
+                    .setContentTitle(title.ifBlank { "ChatX" })
+                    .setContentText(body)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build()
+                NotificationManagerCompat.from(this@MainActivity).notify(notifCounter.incrementAndGet(), notif)
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
+
+        @JavascriptInterface
+        fun checkServerHealth(): Boolean {
+            return try {
+                val base = getServerUrl().trimEnd('/')
+                val req = Request.Builder().url("$base/api/health").get().build()
+                httpClient.newCall(req).execute().use { it.isSuccessful }
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         @JavascriptInterface
         fun getServerUrl(): String {
@@ -848,7 +1058,8 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             // ignore
         }
-        webView.destroy()
+        webView?.destroy()
+        webView = null
         super.onDestroy()
     }
 }

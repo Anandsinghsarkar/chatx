@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ChatX" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.ChatX" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1565C0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
         <item name="android:windowBackground">#F4F7FB</item>
         <item name="android:statusBarColor">#1565C0</item>
+    </style>
+
+    <style name="Theme.ChatX.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#1565C0</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.ChatX</item>
     </style>
 </resources>

@@ -11,6 +11,9 @@ dist/
 .env.*.local
 *.pem
 *.key
+*.jks
+*.keystore
+keystore.properties
 firebase-service-account*.json
 
 # Local runtime storage & SQLite DB
