@@ -20,6 +20,16 @@
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
   <div id="call-root"></div>
+  <script>
+    window.chatxAppBooted = false;
+    setTimeout(function () {
+      if (window.chatxAppBooted) return;
+      var sub = document.querySelector('.boot-sub');
+      if (sub) {
+        sub.innerHTML = 'Still loading… <button onclick="localStorage.removeItem(\'chatx_server_url_v1\');location.reload();" style="margin-left:8px;padding:4px 10px;border-radius:8px;border:1px solid #1565C0;background:#1565C0;color:#fff;cursor:pointer">Retry</button>';
+      }
+    }, 6500);
+  </script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

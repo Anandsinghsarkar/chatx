@@ -27,10 +27,19 @@ export function normalizeServerUrl(raw) {
   return s;
 }
 
+const LEGACY_LOCAL_URLS = new Set(['http://10.0.2.2:8787', 'http://127.0.0.1:8787']);
+
 export function getServerBaseUrl() {
   try {
     const saved = localStorage.getItem(SERVER_URL_STORAGE_KEY);
-    if (saved) return saved.replace(/\/+$/, '');
+    if (saved) {
+      const cleaned = saved.replace(/\/+$/, '');
+      if (typeof window !== 'undefined' && window.ChatXNative && LEGACY_LOCAL_URLS.has(cleaned)) {
+        localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+      } else {
+        return cleaned;
+      }
+    }
   } catch {
     // ignore storage errors
   }

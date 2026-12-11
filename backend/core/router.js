@@ -151,7 +151,7 @@ export function createApiRouter(ctx) {
           maxAndroid: 'Android 16 (API 36)',
           apkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
           fileName: 'ChatX-Android-v1.0.0.apk',
-          sizeBytes: 2984025,
+          sizeBytes: 2985345,
           ready: Boolean(config.hfToken),
         });
       }
@@ -164,7 +164,7 @@ export function createApiRouter(ctx) {
           minAndroid: 'Android 9 (API 28)',
           maxAndroid: 'Android 16 (API 36)',
           fileName: 'ChatX-Android-v1.0.0.apk',
-          sizeBytes: 2984025,
+          sizeBytes: 2985345,
           downloadUrl: '/downloads/ChatX-Android.apk',
           ready: Boolean(config.hfToken),
         };

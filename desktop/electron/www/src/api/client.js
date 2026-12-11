@@ -24,11 +24,29 @@ export async function apiRequest(path, options = {}, { auth = true, retryOnExpir
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(resolveApiUrl(path), {
-    ...options,
-    headers,
-    body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
-  });
+  const timeoutMs = Number(options.timeoutMs ?? 15000);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  if (controller && timeoutMs > 0 && !options.signal) {
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+  }
+
+  let res;
+  try {
+    res = await fetch(resolveApiUrl(path), {
+      ...options,
+      signal: options.signal || controller?.signal,
+      headers,
+      body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', 'Server took too long to respond.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   if (res.status === 401 && auth && retryOnExpire) {
     try {

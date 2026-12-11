@@ -1,6 +1,7 @@
 import { apiRequest } from './api/client.js';
 import { authClient } from './api/firebase-client.js';
 import { realtimeClient } from './api/realtime.js';
+import { isPackagedAppShell } from './api/server-url.js';
 import { store } from './state/store.js';
 import { renderAuthScreen } from './ui/auth-view.js';
 import { renderCallOverlay } from './ui/call-overlay.js';
@@ -52,11 +53,13 @@ async function hydrateAuthenticatedApp() {
     store.patch({ session: sess }, 'auth');
 
     if (!sess.emailVerified || sess.needsOnboarding || !sess.user) {
+      window.chatxAppBooted = true;
       renderAuthScreen(appRoot, hydrateAuthenticatedApp);
       return;
     }
 
     store.patch({ me: sess.user }, 'me');
+    window.chatxAppBooted = true;
     saveDeviceProfile(sess.user).catch(() => {});
 
     // Hydrate phone/device cached chats, messages, and stories immediately before/during network sync
@@ -261,22 +264,29 @@ realtimeClient.onEvent(async (evt) => {
 });
 
 async function bootstrap() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  }
   try {
-    const pubCfg = await apiRequest('/api/public-config', {}, { auth: false });
-    store.patch({ publicConfig: pubCfg }, 'config');
-    authClient.setPublicConfig(pubCfg);
-  } catch {
-    showToast('Unable to reach ChatX server.', 'error');
-  }
+    if ('serviceWorker' in navigator && !isPackagedAppShell()) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    try {
+      const pubCfg = await apiRequest('/api/public-config', { timeoutMs: 4500 }, { auth: false });
+      store.patch({ publicConfig: pubCfg }, 'config');
+      authClient.setPublicConfig(pubCfg);
+    } catch {
+      showToast('Connecting to ChatX server failed or timed out. Check Server URL.', 'error');
+    }
 
-  const session = authClient.getSession();
-  if (session?.idToken) {
-    await hydrateAuthenticatedApp();
-  } else {
+    const session = authClient.getSession();
+    if (session?.idToken) {
+      await hydrateAuthenticatedApp();
+    } else {
+      window.chatxAppBooted = true;
+      renderAuthScreen(appRoot, hydrateAuthenticatedApp);
+    }
+  } catch (err) {
+    window.chatxAppBooted = true;
     renderAuthScreen(appRoot, hydrateAuthenticatedApp);
+    showToast(err?.message || 'Unable to start ChatX.', 'error');
   }
 }
 

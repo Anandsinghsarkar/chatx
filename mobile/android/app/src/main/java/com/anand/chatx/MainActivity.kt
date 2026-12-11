@@ -117,6 +117,9 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.parseColor("#1565C0"))
         }
         webView = WebView(this)
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         bottomSpacer = View(this).apply {
             setBackgroundColor(Color.WHITE)
         }
@@ -187,6 +190,14 @@ class MainActivity : ComponentActivity() {
                 request: WebResourceRequest
             ): WebResourceResponse? {
                 if (request.url.host == "appassets.androidplatform.net") {
+                    if (request.method.equals("OPTIONS", ignoreCase = true)) {
+                        val cors = mapOf(
+                            "Access-Control-Allow-Origin" to "*",
+                            "Access-Control-Allow-Methods" to "GET, OPTIONS",
+                            "Access-Control-Allow-Headers" to "*"
+                        )
+                        return WebResourceResponse("text/plain", "UTF-8", 204, "No Content", cors, ByteArrayInputStream(ByteArray(0)))
+                    }
                     return servePackagedAsset(request.url.path ?: "/")
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -574,7 +585,11 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun getServerUrl(): String {
-            return prefs.getString("server_url", "https://chatx-kohl.vercel.app") ?: "https://chatx-kohl.vercel.app"
+            val saved = prefs.getString("server_url", null)?.trim()
+            if (saved.isNullOrEmpty() || saved == "http://10.0.2.2:8787" || saved == "http://127.0.0.1:8787") {
+                return "https://chatx-kohl.vercel.app"
+            }
+            return saved
         }
 
         @JavascriptInterface
