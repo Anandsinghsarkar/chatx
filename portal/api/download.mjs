@@ -11,7 +11,7 @@ export default {
       minAndroid: 'Android 9 (API 28)',
       maxAndroid: 'Android 16 (API 36)',
       fileName: 'ChatX-Android-v1.1.0.apk',
-      sizeBytes: 24366154,
+      sizeBytes: 31433218,
       downloadUrl: '/downloads/ChatX-Android.apk',
       ready: Boolean(process.env.HF_TOKEN),
     };
@@ -82,7 +82,7 @@ export default {
 
     const headers = new Headers({
       'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Disposition': 'attachment; filename="ChatX-Android-v1.0.0.apk"',
+      'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'public, max-age=3600',
     });

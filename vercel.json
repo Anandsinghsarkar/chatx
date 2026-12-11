@@ -12,10 +12,6 @@
   },
   "rewrites": [
     {
-      "source": "/downloads/ChatX-Android.apk",
-      "destination": "/api/index"
-    },
-    {
       "source": "/download",
       "destination": "/api/index"
     },
@@ -29,7 +25,7 @@
       "source": "/downloads/(.*)\\.apk",
       "headers": [
         { "key": "Content-Type", "value": "application/vnd.android.package-archive" },
-        { "key": "Content-Disposition", "value": "attachment; filename=\"ChatX-Android-v1.0.0.apk\"" },
+        { "key": "Content-Disposition", "value": "attachment; filename=\"ChatX-Android-v1.1.0.apk\"" },
         { "key": "Cache-Control", "value": "public, max-age=3600" }
       ]
     },
