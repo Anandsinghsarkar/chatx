@@ -183,6 +183,7 @@ class RealtimeClient {
     }
   }
 
+  send(payload) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
       return true;
