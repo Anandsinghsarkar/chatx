@@ -1,6 +1,6 @@
 import { apiRequest } from '../api/client.js';
 import { authClient } from '../api/firebase-client.js';
-import { getServerBaseUrl, isPackagedAppShell, resolveApiUrl, setServerBaseUrl } from '../api/server-url.js';
+import { resolveApiUrl } from '../api/server-url.js';
 import { store } from '../state/store.js';
 import { esc, showToast } from '../utils/dom.js';
 
@@ -161,24 +161,14 @@ export function renderAuthScreen(root, onAuthenticated) {
       `;
     }
 
-    const currentServerUrl = getServerBaseUrl();
-    const showServerBox = isPackagedAppShell();
-
-    root.innerHTML = `
-      <div class="auth-shell">
-        <div class="auth-card">
-          <div class="auth-brand">
-            <img src="/icons/chatx-logo.svg" alt="ChatX" width="46" height="46" />
-            <div>
-              <h1>ChatX</h1>
-              <p>Fast, secure messaging, status, groups & calls</p>
-            </div>
-          </div>
-          ${noticeHtml}
-          ${bodyHtml}
+    const showDownloadCard = !window.ChatXNative;
+    const showInstallBtn = Boolean(window.chatxDeferredInstallPrompt);
+    const footerHtml =
+      showDownloadCard || showInstallBtn
+        ? `
           <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--cx-border);display:flex;flex-direction:column;gap:8px">
             ${
-              !window.ChatXNative
+              showDownloadCard
                 ? `
               <div style="background:rgba(21,101,192,0.08);border:1px solid var(--cx-border);border-radius:14px;padding:12px">
                 <div style="font-weight:700;font-size:0.92rem;color:var(--cx-blue);margin-bottom:4px">ChatX Real Android App (v${esc(cfg?.appDownload?.version || '1.1.0')})</div>
@@ -193,18 +183,27 @@ export function renderAuthScreen(root, onAuthenticated) {
                 : ''
             }
             ${
-              window.chatxDeferredInstallPrompt
+              showInstallBtn
                 ? `<button class="btn btn-secondary btn-sm btn-block" id="btn-install-pwa" type="button">Install ChatX Web App</button>`
                 : ''
             }
-            <button class="btn btn-ghost btn-sm" id="btn-toggle-server-cfg" type="button" style="font-size:0.8rem">
-              ${currentServerUrl ? `Server: ${esc(currentServerUrl)}` : 'Configure App Server URL'}
-            </button>
-            <form id="server-url-form" class="${showServerBox ? '' : 'hidden'}" style="display:flex;gap:6px">
-              <input class="input" type="url" name="serverUrl" placeholder="https://chatx-kohl.vercel.app" value="${esc(currentServerUrl)}" style="font-size:0.82rem;padding:8px 10px" />
-              <button class="btn btn-secondary btn-sm" type="submit">Connect</button>
-            </form>
           </div>
+        `
+        : '';
+
+    root.innerHTML = `
+      <div class="auth-shell">
+        <div class="auth-card">
+          <div class="auth-brand">
+            <img src="/icons/chatx-logo.svg" alt="ChatX" width="46" height="46" />
+            <div>
+              <h1>ChatX</h1>
+              <p>Fast, secure messaging, status, groups & calls</p>
+            </div>
+          </div>
+          ${noticeHtml}
+          ${bodyHtml}
+          ${footerHtml}
         </div>
       </div>
     `;
@@ -213,25 +212,6 @@ export function renderAuthScreen(root, onAuthenticated) {
   }
 
   function bindEvents() {
-    root.querySelector('#btn-toggle-server-cfg')?.addEventListener('click', () => {
-      root.querySelector('#server-url-form')?.classList.toggle('hidden');
-    });
-
-    root.querySelector('#server-url-form')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const val = new FormData(e.target).get('serverUrl');
-      const saved = setServerBaseUrl(String(val || ''));
-      try {
-        const pubCfg = await apiRequest('/api/public-config', {}, { auth: false });
-        store.patch({ publicConfig: pubCfg }, 'config');
-        authClient.setPublicConfig(pubCfg);
-        showToast(`Connected to ${saved || location.origin}`, 'success');
-        draw();
-      } catch (err) {
-        showToast(`Cannot reach ${saved || 'server'}: ${err.message}`, 'error');
-      }
-    });
-
     root.querySelector('#btn-install-pwa')?.addEventListener('click', async () => {
       const promptEvt = window.chatxDeferredInstallPrompt;
       if (!promptEvt) return;

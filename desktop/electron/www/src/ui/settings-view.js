@@ -1,6 +1,6 @@
 import { apiRequest } from '../api/client.js';
 import { authClient } from '../api/firebase-client.js';
-import { getServerBaseUrl, isPackagedAppShell, resolveApiUrl, setServerBaseUrl } from '../api/server-url.js';
+import { isPackagedAppShell, resolveApiUrl } from '../api/server-url.js';
 import { store } from '../state/store.js';
 import { confirmDialog, esc, formatBytes, icon, openModal, showToast } from '../utils/dom.js';
 import { clearDeviceVault, getDeviceVaultStats } from '../utils/device-vault.js';
@@ -204,21 +204,22 @@ export async function renderSettingsPage(root, { focusSection = null, onBack, on
           </div>
         </div>
 
+        ${
+          !window.ChatXNative
+            ? `
         <div class="card" id="sec-app">
-          <h3 style="margin-top:0">App Connection & Download</h3>
-          <div class="setting-row">
-            <span>Backend Server URL</span>
-            <strong>${esc(getServerBaseUrl() || location.origin)}</strong>
-          </div>
+          <h3 style="margin-top:0">App Download</h3>
           <div class="setting-row">
             <span>Mode (${isPackagedAppShell() ? 'Native / App Shell' : 'Web / PWA'})</span>
             <div class="row" style="gap:8px;flex-wrap:wrap">
-              <button class="btn btn-secondary btn-sm" id="set-server-url">Change Server</button>
-              <a class="btn btn-primary btn-sm" id="set-download-apk" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.0.0.apk" style="text-decoration:none">Download APK (Android 9–16)</a>
+              <a class="btn btn-primary btn-sm" id="set-download-apk" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.1.0.apk" style="text-decoration:none">Download APK (Android 9–16)</a>
               ${window.chatxDeferredInstallPrompt ? '<button class="btn btn-secondary btn-sm" id="set-install-pwa">Install Web App</button>' : ''}
             </div>
           </div>
         </div>
+        `
+            : ''
+        }
 
         <div class="card" id="sec-storage">
           <h3 style="margin-top:0">Storage & Data</h3>
@@ -323,38 +324,7 @@ export async function renderSettingsPage(root, { focusSection = null, onBack, on
     showToast('Notification sound updated', 'success');
   });
 
-  // App Server URL & PWA Install
-  root.querySelector('#set-server-url')?.addEventListener('click', () => {
-    const current = getServerBaseUrl() || '';
-    openModal({
-      title: 'Backend Server URL',
-      contentHtml: `
-        <form id="set-server-form">
-          <p class="muted" style="margin-top:0">Set the ChatX backend URL (e.g., https://chatx.example.com, http://10.0.2.2:8787 for Android Emulator, or your PC LAN IP). Leave blank for default.</p>
-          <div class="field"><label>Server URL</label><input class="input" name="serverUrl" value="${esc(current)}" placeholder="http://10.0.2.2:8787" /></div>
-          <div class="row" style="gap:8px">
-            <button class="btn btn-primary" type="submit" style="flex:1">Save & Reload</button>
-            <button class="btn btn-ghost" type="button" id="set-server-reset">Reset</button>
-          </div>
-        </form>
-      `,
-      onMount(card, close) {
-        card.querySelector('#set-server-form').addEventListener('submit', (e) => {
-          e.preventDefault();
-          const val = String(new FormData(e.target).get('serverUrl') || '').trim();
-          setServerBaseUrl(val);
-          close();
-          window.location.reload();
-        });
-        card.querySelector('#set-server-reset').addEventListener('click', () => {
-          setServerBaseUrl('');
-          close();
-          window.location.reload();
-        });
-      },
-    });
-  });
-
+  // PWA Install
   root.querySelector('#set-install-pwa')?.addEventListener('click', async () => {
     const promptEv = window.chatxDeferredInstallPrompt;
     if (!promptEv) return;
