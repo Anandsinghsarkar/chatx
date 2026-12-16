@@ -11,7 +11,7 @@ export default {
       minAndroid: 'Android 9 (API 28)',
       maxAndroid: 'Android 16 (API 36)',
       fileName: 'ChatX-Android-v1.1.0.apk',
-      sizeBytes: 31433218,
+      sizeBytes: 31472086,
       downloadUrl: '/downloads/ChatX-Android.apk',
       ready: Boolean(process.env.HF_TOKEN),
     };

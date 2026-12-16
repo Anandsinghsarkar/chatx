@@ -257,7 +257,7 @@ export async function createChatXHandler(overrides = {}) {
 
   let lastSweepAt = 0;
 
-  return async function handleServerlessRequest(request) {
+  const handleServerlessRequest = async function handleServerlessRequest(request) {
     const url = new URL(request.url);
     const method = (request.method || 'GET').toUpperCase();
 
@@ -321,6 +321,11 @@ export async function createChatXHandler(overrides = {}) {
 
     return response;
   };
+  handleServerlessRequest.close = () => {
+    realtime.stop?.();
+    db.close();
+  };
+  return handleServerlessRequest;
 }
 
 export async function createChatXServer(overrides = {}) {

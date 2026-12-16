@@ -27,7 +27,11 @@ export function normalizeServerUrl(raw) {
   return s;
 }
 
-const LEGACY_LOCAL_URLS = new Set(['http://10.0.2.2:8787', 'http://127.0.0.1:8787']);
+const LEGACY_LOCAL_URLS = new Set([
+  'http://10.0.2.2:8787',
+  'http://127.0.0.1:8787',
+  'https://chatx-kohl.vercel.app',
+]);
 
 export function getServerBaseUrl() {
   try {
@@ -54,10 +58,10 @@ export function getServerBaseUrl() {
       return String(window.CHATX_DEFAULT_SERVER_URL).trim().replace(/\/+$/, '');
     }
     if (window.ChatXNative) {
-      return 'https://chatx-kohl.vercel.app';
+      return 'https://chatx-api.cyberkingapi.workers.dev';
     }
     if (isPackagedAppShell()) {
-      return 'https://chatx-kohl.vercel.app';
+      return 'https://chatx-api.cyberkingapi.workers.dev';
     }
   }
   return '';

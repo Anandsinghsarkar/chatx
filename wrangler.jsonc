@@ -24,7 +24,7 @@
     {
       "binding": "DB",
       "database_name": "chatx-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "7b112a8c-ae09-4077-9364-d7f3d32f56e4",
       "migrations_dir": "db/migrations"
     }
   ],

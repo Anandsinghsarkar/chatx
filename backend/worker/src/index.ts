@@ -145,7 +145,7 @@ export default {
         return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
       }
 
-      if (url.pathname.startsWith('/api/')) {
+      if (url.pathname.startsWith('/api/') || url.pathname === '/downloads/ChatX-Android.apk') {
         const router = createApiRouter(runtime);
         return await router(request);
       }

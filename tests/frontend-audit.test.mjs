@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { createChatXHandler } from '../backend/node/server.mjs';
 import { validateClientImageFile } from '../frontend/public/src/api/client.js';
@@ -188,7 +189,7 @@ describe('Frontend Asset Graph, Multi-Device Presence, Privacy Rules & Secret Au
     const iconBuf = Buffer.from(await icon192.arrayBuffer());
     assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-    const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+    const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const requiredAppFiles = [
       'mobile/android/settings.gradle.kts',
       'mobile/android/build.gradle.kts',
@@ -252,8 +253,9 @@ describe('Frontend Asset Graph, Multi-Device Presence, Privacy Rules & Secret Au
 
   it('supports Vercel serverless handler mode with http-sync realtime polling and event relay', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-vercel-handler-'));
+    let handler;
     try {
-      const handler = await createChatXHandler({
+      handler = await createChatXHandler({
         sqliteDbPath: path.join(tmpDir, 'vercel.db'),
         localMediaDir: path.join(tmpDir, 'media'),
         authMode: 'dev-emulator',
@@ -313,6 +315,7 @@ describe('Frontend Asset Graph, Multi-Device Presence, Privacy Rules & Secret Au
       }))).json();
       assert.ok(pollRes.events.some((e) => e.type === 'message.created' && e.message?.body === 'Hello from Vercel serverless!'));
     } finally {
+      await handler?.close?.();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

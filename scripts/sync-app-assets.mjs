@@ -187,7 +187,7 @@ function mirrorDirectory(srcDir, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
 
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    if (entry.name === 'downloads') continue;
+    if (entry.name === 'downloads' || entry.name === '.assetsignore') continue;
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {

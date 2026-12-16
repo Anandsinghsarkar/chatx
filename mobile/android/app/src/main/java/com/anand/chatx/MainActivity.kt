@@ -796,8 +796,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getServerUrl(): String {
             val saved = prefs.getString("server_url", null)?.trim()
-            if (saved.isNullOrEmpty() || saved == "http://10.0.2.2:8787" || saved == "http://127.0.0.1:8787") {
-                return "https://chatx-kohl.vercel.app"
+            if (
+                saved.isNullOrEmpty() ||
+                saved == "http://10.0.2.2:8787" ||
+                saved == "http://127.0.0.1:8787" ||
+                saved == "https://chatx-kohl.vercel.app"
+            ) {
+                return "https://chatx-api.cyberkingapi.workers.dev"
             }
             return saved
         }
