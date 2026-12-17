@@ -405,7 +405,6 @@ class MainActivity : AppCompatActivity() {
                 val galleryIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/webp"))
                     if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
@@ -878,6 +877,64 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("ChatX", text))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun shareText(title: String, text: String, url: String): Boolean {
+            val combined = listOf(text.trim(), url.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+            if (combined.isEmpty()) return false
+            return try {
+                runOnUiThread {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                        putExtra(Intent.EXTRA_TEXT, combined)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, title.ifBlank { "Share via" }))
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun shareBase64File(
+            title: String,
+            filename: String,
+            mimeType: String,
+            base64Data: String,
+            text: String
+        ): Boolean {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val sharedDir = File(cacheDir, "shared").apply { mkdirs() }
+                val cleanName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {
+                    "chatx_share_${System.currentTimeMillis()}.png"
+                }
+                val target = File(sharedDir, cleanName)
+                FileOutputStream(target).use { it.write(bytes) }
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                    target
+                )
+                val cleanMime = mimeType.ifBlank { "image/png" }
+                runOnUiThread {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = cleanMime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                        if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                        clipData = ClipData.newRawUri(cleanName, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, title.ifBlank { "Share via" }))
+                }
                 true
             } catch (_: Exception) {
                 false

@@ -2,6 +2,7 @@ import { apiRequest, uploadImageFile } from '../api/client.js';
 import { store } from '../state/store.js';
 import {
   confirmDialog,
+  copyText,
   esc,
   formatBytes,
   formatFullTimestamp,
@@ -10,6 +11,8 @@ import {
   icon,
   initials,
   openModal,
+  saveBlobDownload,
+  shareFileBlob,
   showToast,
 } from '../utils/dom.js';
 import { deleteLocalMedia, ensureLocalMediaCached, getCachedMediaObjectUrl, getLocalMediaRecord, saveLocalMedia } from '../utils/media-cache.js';
@@ -117,9 +120,10 @@ export function renderChatScreen(container, { onBack }) {
               mediaHtml = `
                 <div style="margin-bottom:4px">
                   <img class="msg-image" src="${esc(m.media.downloadUrl)}" alt="${esc(m.media.filename)}" data-preview-url="${esc(m.media.downloadUrl)}" data-media-id="${esc(m.media.id)}" data-auto-cache-id="${esc(m.media.id)}" data-auto-cache-url="${esc(m.media.downloadUrl)}" data-auto-cache-fname="${esc(m.media.filename)}" data-auto-cache-mime="${esc(m.media.mimeType || 'image/jpeg')}" />
-                  <div style="display:flex;gap:8px;align-items:center;font-size:0.74rem;opacity:0.85">
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:0.74rem;opacity:0.85">
                     <span>${esc(m.media.filename)} (${formatBytes(m.media.sizeBytes)})</span>
                     <button class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:0.74rem" data-save-local="${esc(m.media.id)}" data-url="${esc(m.media.downloadUrl)}" data-fname="${esc(m.media.filename)}">Save Local Copy</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:0.74rem" data-share-local="${esc(m.media.id)}" data-url="${esc(m.media.downloadUrl)}" data-fname="${esc(m.media.filename)}" data-mime="${esc(m.media.mimeType || 'image/jpeg')}">Share</button>
                   </div>
                 </div>
               `;
@@ -255,9 +259,9 @@ export function renderChatScreen(container, { onBack }) {
               : ''
         }
         <form class="composer-row" id="chat-send-form">
-          <label class="icon-btn icon-btn-dark" title="Send Image (JPG, PNG, WEBP max 5 MB)" style="cursor:pointer">
+          <label class="icon-btn icon-btn-dark" title="Send Image (JPG, PNG, WEBP · auto-optimized)" style="cursor:pointer">
             ${icon('image')}
-            <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+            <input type="file" id="chat-image-input" accept="image/*" class="hidden" />
           </label>
           <input class="input" id="chat-text-input" type="text" autocomplete="off"
                  value="${editingMsg ? esc(editingMsg.body) : ''}"
@@ -390,12 +394,7 @@ export function renderChatScreen(container, { onBack }) {
       } else if (op === 'export') {
         const res = await apiRequest(`/api/conversations/${encodeURIComponent(convId)}/export`);
         const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `chatx-export-${convId.slice(0, 8)}.txt`;
-        a.click();
-        URL.revokeObjectURL(url);
+        await saveBlobDownload(blob, `chatx-export-${convId.slice(0, 8)}.txt`, 'text/plain');
         showToast('Chat exported as TXT', 'success');
       } else if (op === 'favorite') {
         await apiRequest(`/api/conversations/${encodeURIComponent(convId)}/favorite`, {
@@ -455,6 +454,30 @@ export function renderChatScreen(container, { onBack }) {
     });
   });
 
+  // Share local or remote image
+  container.querySelectorAll('[data-share-local]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const mediaId = btn.getAttribute('data-share-local');
+      const url = btn.getAttribute('data-url');
+      const filename = btn.getAttribute('data-fname') || 'chatx-photo.jpg';
+      const mimeType = btn.getAttribute('data-mime') || 'image/jpeg';
+      try {
+        const resolved = await resolveMediaBlob({ id: mediaId, downloadUrl: url, filename, mimeType });
+        if (!resolved?.blob) throw new Error('Photo unavailable');
+        await shareFileBlob({
+          title: 'Share ChatX Photo',
+          filename: resolved.filename,
+          mimeType: resolved.mimeType,
+          blob: resolved.blob,
+          text: 'Shared from ChatX',
+        });
+      } catch {
+        showToast('Could not share photo.', 'error');
+      }
+    });
+  });
+
   // Message click -> reaction / action menu or multi-select
   container.querySelectorAll('[data-msg-id]').forEach((row) => {
     const msgId = row.getAttribute('data-msg-id');
@@ -462,7 +485,12 @@ export function renderChatScreen(container, { onBack }) {
     if (!msg) return;
 
     row.addEventListener('click', (e) => {
-      if (e.target.closest('[data-react-msg]') || e.target.closest('[data-save-local]') || e.target.closest('[data-del-local]')) {
+      if (
+        e.target.closest('[data-react-msg]') ||
+        e.target.closest('[data-save-local]') ||
+        e.target.closest('[data-share-local]') ||
+        e.target.closest('[data-del-local]')
+      ) {
         return;
       }
       if (selectedMsgIds.size > 0) {
@@ -516,7 +544,7 @@ export function renderChatScreen(container, { onBack }) {
       .filter((m) => selectedMsgIds.has(m.id))
       .map((m) => `${m.senderName}: ${m.body}`)
       .join('\n');
-    await navigator.clipboard?.writeText(text).catch(() => {});
+    await copyText(text);
     conv._selectedMsgIds = new Set();
     renderChatScreen(container, { onBack });
     showToast('Copied selected messages', 'success');
@@ -572,10 +600,12 @@ export function renderChatScreen(container, { onBack }) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      showToast('Sending photo...', 'info', 2500);
       const uploaded = await uploadImageFile(file, { purpose: 'chat_image', conversationId: convId });
-      await saveLocalMedia(uploaded.mediaId, file, {
-        filename: file.name || 'chat-image.jpg',
-        mimeType: file.type || 'image/jpeg',
+      const savedFile = uploaded.preparedFile || file;
+      await saveLocalMedia(uploaded.mediaId, savedFile, {
+        filename: savedFile.name || 'chat-image.jpg',
+        mimeType: savedFile.type || 'image/jpeg',
         saveToGallery: true,
       }).catch(() => {});
       await apiRequest(`/api/conversations/${encodeURIComponent(convId)}/messages`, {
@@ -591,7 +621,7 @@ export function renderChatScreen(container, { onBack }) {
       await loadMessages(convId);
       await refreshConversations();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'Failed to send photo.', 'error');
     } finally {
       e.target.value = '';
     }
@@ -639,6 +669,30 @@ export function renderChatScreen(container, { onBack }) {
   });
 }
 
+async function resolveMediaBlob(media) {
+  if (!media?.id) return null;
+  const rec = await getLocalMediaRecord(media.id).catch(() => null);
+  if (rec?.blob) {
+    return {
+      blob: rec.blob,
+      filename: rec.filename || media.filename || 'chatx-photo.jpg',
+      mimeType: rec.mimeType || media.mimeType || 'image/jpeg',
+    };
+  }
+  if (media.downloadUrl && !media.expired) {
+    const resp = await fetch(media.downloadUrl);
+    if (resp.ok) {
+      const blob = await resp.blob();
+      return {
+        blob,
+        filename: media.filename || 'chatx-photo.jpg',
+        mimeType: media.mimeType || blob.type || 'image/jpeg',
+      };
+    }
+  }
+  return null;
+}
+
 function openMessageActionsModal(conv, msg, { onReply, onEdit, onSelectMulti, onRefresh }) {
   const me = store.state.me;
   const isMe = msg.senderId === me?.id;
@@ -656,6 +710,8 @@ function openMessageActionsModal(conv, msg, { onReply, onEdit, onSelectMulti, on
       <div style="display:flex;flex-direction:column;gap:8px">
         ${!msg.deletedForEveryone ? `<button class="btn btn-secondary" data-act="reply">Reply</button>` : ''}
         ${!msg.deletedForEveryone ? `<button class="btn btn-secondary" data-act="forward">Forward</button>` : ''}
+        ${msg.type === 'image' && msg.media && !msg.deletedForEveryone ? `<button class="btn btn-secondary" data-act="share-media">Share Photo</button>` : ''}
+        ${msg.type === 'image' && msg.media && !msg.deletedForEveryone ? `<button class="btn btn-secondary" data-act="save-media">Save Photo to Device</button>` : ''}
         ${isMe && msg.type === 'text' && !msg.deletedForEveryone ? `<button class="btn btn-secondary" data-act="edit">Edit Message</button>` : ''}
         ${msg.body ? `<button class="btn btn-secondary" data-act="copy">Copy Text</button>` : ''}
         <button class="btn btn-secondary" data-act="star">${msg.isStarred ? 'Unstar Message' : 'Star Message'}</button>
@@ -685,9 +741,36 @@ function openMessageActionsModal(conv, msg, { onReply, onEdit, onSelectMulti, on
           if (act === 'select') { close(); onSelectMulti(); return; }
           if (act === 'forward') { close(); openForwardModal(msg.id, onRefresh); return; }
           if (act === 'copy') {
-            await navigator.clipboard?.writeText(msg.body || '').catch(() => {});
+            await copyText(msg.body || '');
             close();
             showToast('Copied to clipboard', 'success');
+            return;
+          }
+          if (act === 'share-media') {
+            const resolved = await resolveMediaBlob(msg.media);
+            close();
+            if (!resolved?.blob) {
+              showToast('Photo unavailable to share', 'error');
+              return;
+            }
+            await shareFileBlob({
+              title: 'Share ChatX Photo',
+              filename: resolved.filename,
+              mimeType: resolved.mimeType,
+              blob: resolved.blob,
+              text: 'Shared from ChatX',
+            });
+            return;
+          }
+          if (act === 'save-media') {
+            const resolved = await resolveMediaBlob(msg.media);
+            close();
+            if (!resolved?.blob) {
+              showToast('Photo unavailable to save', 'error');
+              return;
+            }
+            await saveBlobDownload(resolved.blob, resolved.filename, resolved.mimeType);
+            showToast('Saved photo to device', 'success');
             return;
           }
           if (act === 'star') {

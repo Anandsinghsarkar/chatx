@@ -49,6 +49,7 @@ const IGNORED_TABLES = new Set([
   'rate_limits',
   'typing_presence',
   'user_presence',
+  'media_blobs',
   '_schema_migrations',
 ]);
 

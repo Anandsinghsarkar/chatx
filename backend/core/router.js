@@ -97,6 +97,8 @@ export function createApiRouter(ctx) {
           app: 'ChatX',
           authMode: config.authMode,
           storageMode: config.storageMode,
+          mediaBackend: mediaService?.storage?.name || config.storageMode,
+          mediaConfigured: Boolean(mediaService?.storage?.configured !== false),
           dbMode: config.dbMode || 'sqlite',
           realtimeTransport: config.realtimeTransport || 'websocket',
           sfu: sfuProvider.getStatus(),
@@ -121,6 +123,8 @@ export function createApiRouter(ctx) {
           },
           storage: {
             mode: config.storageMode,
+            mediaBackend: mediaService?.storage?.name || config.storageMode,
+            mediaUploadConfigured: Boolean(mediaService?.storage?.configured !== false),
             chatDataBackupEnabled: Boolean(hfDataSync?.isConfigured()),
             chatDataBackend: hfDataSync?.isConfigured() ? 'huggingface-dataset' : 'sqlite',
             maxImageBytes: 5 * 1024 * 1024,
@@ -135,7 +139,7 @@ export function createApiRouter(ctx) {
           appDownload: {
             androidApkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
             version: '1.1.0',
-            sizeBytes: 31472086,
+            sizeBytes: 31473936,
             minAndroid: 'Android 9 (API 28)',
             maxAndroid: 'Android 16 (API 36)',
           },
@@ -151,13 +155,15 @@ export function createApiRouter(ctx) {
           minAndroid: 'Android 9 (API 28)',
           maxAndroid: 'Android 16 (API 36)',
           apkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
+          directApkUrl: 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk',
           fileName: 'ChatX-Android-v1.1.0.apk',
-          sizeBytes: 31472086,
-          ready: Boolean(config.hfToken),
+          sizeBytes: 31473936,
+          ready: true,
         });
       }
 
       if ((method === 'GET' || method === 'HEAD') && (path === '/downloads/ChatX-Android.apk' || path === '/api/download')) {
+        const githubApkUrl = 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk';
         const apkMeta = {
           appName: 'ChatX',
           version: '1.1.0',
@@ -165,9 +171,10 @@ export function createApiRouter(ctx) {
           minAndroid: 'Android 9 (API 28)',
           maxAndroid: 'Android 16 (API 36)',
           fileName: 'ChatX-Android-v1.1.0.apk',
-          sizeBytes: 31472086,
+          sizeBytes: 31473936,
           downloadUrl: '/downloads/ChatX-Android.apk',
-          ready: Boolean(config.hfToken),
+          directApkUrl: githubApkUrl,
+          ready: true,
         };
         if (url.searchParams.get('info') === '1') {
           return jsonResponse(apkMeta);
@@ -183,51 +190,60 @@ export function createApiRouter(ctx) {
             },
           });
         }
-        if (!config.hfToken) {
-          throw new AppError(503, 'APK_UNAVAILABLE', 'Android APK download storage token is not configured.');
-        }
-        const repoId = config.hfRepoId || 'hack3rbaba/Chatx';
-        const repoType = config.hfRepoType || 'dataset';
-        const plural = repoType === 'model' ? 'models' : `${repoType}s`;
-        const base =
-          repoType === 'model'
-            ? `${config.hfApiBaseUrl || 'https://huggingface.co'}/${repoId}/resolve/main`
-            : `${config.hfApiBaseUrl || 'https://huggingface.co'}/${plural}/${repoId}/resolve/main`;
-        const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.1.0.apk`;
+        if (config.hfToken) {
+          const repoId = config.hfRepoId || 'CyberNothing/Chatx';
+          const repoType = config.hfRepoType || 'dataset';
+          const plural = repoType === 'model' ? 'models' : `${repoType}s`;
+          const base =
+            repoType === 'model'
+              ? `${config.hfApiBaseUrl || 'https://huggingface.co'}/${repoId}/resolve/main`
+              : `${config.hfApiBaseUrl || 'https://huggingface.co'}/${plural}/${repoId}/resolve/main`;
+          const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.1.0.apk`;
 
-        const probe = await fetch(targetUrl, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${config.hfToken}` },
-          redirect: 'manual',
-        });
-        let upstream = probe;
-        if (probe.status >= 300 && probe.status < 400) {
-          const location = probe.headers.get('location');
-          if (location) {
-            const signedUrl = new URL(location, targetUrl).toString();
-            // Redirect to the short-lived signed LFS CDN URL so large APKs bypass serverless body size caps without exposing HF_TOKEN
-            return new Response(null, {
-              status: 302,
-              headers: {
-                Location: signedUrl,
-                'Cache-Control': 'no-store',
-                'Referrer-Policy': 'no-referrer',
-              },
+          try {
+            const probe = await fetch(targetUrl, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${config.hfToken}` },
+              redirect: 'manual',
             });
+            if (probe.status >= 300 && probe.status < 400) {
+              const location = probe.headers.get('location');
+              if (location) {
+                const signedUrl = new URL(location, targetUrl).toString();
+                // Redirect to the short-lived signed LFS CDN URL so large APKs bypass serverless body size caps without exposing HF_TOKEN
+                return new Response(null, {
+                  status: 302,
+                  headers: {
+                    Location: signedUrl,
+                    'Cache-Control': 'no-store',
+                    'Referrer-Policy': 'no-referrer',
+                  },
+                });
+              }
+            }
+            if (probe.ok && probe.body) {
+              const dlHeaders = new Headers({
+                'Content-Type': 'application/vnd.android.package-archive',
+                'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'public, max-age=300',
+              });
+              const cl = probe.headers.get('content-length');
+              if (cl) dlHeaders.set('Content-Length', cl);
+              return new Response(probe.body, { status: 200, headers: dlHeaders });
+            }
+          } catch {
+            // Fall through to public GitHub release mirror
           }
         }
-        if (!upstream.ok || !upstream.body) {
-          throw new AppError(502, 'APK_FETCH_FAILED', 'Unable to stream ChatX APK package.');
-        }
-        const dlHeaders = new Headers({
-          'Content-Type': 'application/vnd.android.package-archive',
-          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
-          'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'public, max-age=300',
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: githubApkUrl,
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer',
+          },
         });
-        const cl = upstream.headers.get('content-length');
-        if (cl) dlHeaders.set('Content-Length', cl);
-        return new Response(upstream.body, { status: 200, headers: dlHeaders });
       }
 
       if (method === 'GET' && path === '/api/internal/cleanup') {

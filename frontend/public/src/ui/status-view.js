@@ -110,8 +110,8 @@ function openAddStatusModal() {
     contentHtml: `
       <form id="add-status-form">
         <div class="field">
-          <label>Select Image (JPG, JPEG, PNG, WEBP · Max 5 MB)</label>
-          <input class="input" type="file" name="image" accept="image/jpeg,image/png,image/webp" required />
+          <label>Select Image (JPG, PNG, WEBP · auto-optimized)</label>
+          <input class="input" type="file" name="image" accept="image/*" required />
         </div>
         <div class="field">
           <label>Caption (Optional)</label>
@@ -157,10 +157,16 @@ function openAddStatusModal() {
         }
 
         try {
+          const submitBtn = card.querySelector('button[type="submit"]');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Posting Status...';
+          }
           const uploaded = await uploadImageFile(file, { purpose: 'status_image' });
-          await saveLocalMedia(uploaded.mediaId, file, {
-            filename: file.name || 'status.jpg',
-            mimeType: file.type || 'image/jpeg',
+          const savedFile = uploaded.preparedFile || file;
+          await saveLocalMedia(uploaded.mediaId, savedFile, {
+            filename: savedFile.name || 'status.jpg',
+            mimeType: savedFile.type || 'image/jpeg',
             saveToGallery: false,
           }).catch(() => {});
           await apiRequest('/api/statuses', {
@@ -177,6 +183,11 @@ function openAddStatusModal() {
           await refreshStatusFeed();
         } catch (err) {
           showToast(err.message, 'error');
+          const submitBtn = card.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.isConnected) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Post Status';
+          }
         }
       });
     },

@@ -1,6 +1,18 @@
 import { apiRequest, uploadImageFile } from '../api/client.js';
 import { store } from '../state/store.js';
-import { confirmDialog, esc, formatLastSeen, icon, initials, openModal, showToast } from '../utils/dom.js';
+import {
+  confirmDialog,
+  copyText,
+  esc,
+  formatLastSeen,
+  icon,
+  initials,
+  openModal,
+  resolvePublicAppUrl,
+  saveBlobDownload,
+  shareContent,
+  showToast,
+} from '../utils/dom.js';
 import { decodeQrFromImageFile } from '../utils/qr-decoder.js';
 import { renderQrSvg, renderQrToCanvas } from '../utils/qr-encoder.js';
 import { callManager } from '../webrtc/call-manager.js';
@@ -36,7 +48,7 @@ async function startDirectChat(targetUserId, closeModal, onOpenChat, triggerBtn 
  */
 
 export function openMyQrModal(profile) {
-  const qrPayload = profile.qrUrl || `${location.origin}/#/u/${profile.qrToken}`;
+  const qrPayload = resolvePublicAppUrl(profile.qrUrl || `/#/u/${profile.qrToken}`);
   openModal({
     title: 'My ChatX QR',
     contentHtml: `
@@ -58,29 +70,25 @@ export function openMyQrModal(profile) {
     `,
     onMount(card) {
       card.querySelector('#qr-copy').addEventListener('click', async () => {
-        await navigator.clipboard?.writeText(profile.chatmail).catch(() => {});
+        await copyText(profile.chatmail);
         showToast(`Copied ${profile.chatmail}`, 'success');
       });
-      card.querySelector('#qr-download').addEventListener('click', () => {
+      card.querySelector('#qr-download').addEventListener('click', async () => {
         const canvas = document.createElement('canvas');
         renderQrToCanvas(qrPayload, canvas, 10, 4);
-        const a = document.createElement('a');
-        a.href = canvas.toDataURL('image/png');
-        a.download = `chatx-qr-${profile.username}.png`;
-        a.click();
-        showToast('QR image downloaded', 'success');
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (blob) {
+          await saveBlobDownload(blob, `chatx-qr-${profile.username}.png`, 'image/png');
+          showToast('QR image saved to device', 'success');
+        }
       });
       card.querySelector('#qr-share').addEventListener('click', async () => {
-        if (navigator.share) {
-          await navigator.share({
-            title: `${profile.displayName} on ChatX`,
-            text: `Message me on ChatX: ${profile.chatmail}`,
-            url: qrPayload,
-          }).catch(() => {});
-        } else {
-          await navigator.clipboard?.writeText(qrPayload).catch(() => {});
-          showToast('Profile QR link copied to clipboard', 'success');
-        }
+        await shareContent({
+          title: `${profile.displayName} on ChatX`,
+          text: `Message me on ChatX: ${profile.chatmail}`,
+          url: qrPayload,
+          copiedMessage: 'Profile QR link copied to clipboard',
+        });
       });
     },
   });
@@ -112,7 +120,7 @@ export function openQrScannerModal(onOpenChat) {
           <button class="btn btn-primary" style="flex:1" id="btn-start-cam">Start Camera</button>
           <label class="btn btn-secondary" style="flex:1;cursor:pointer">
             Select from Gallery
-            <input type="file" id="qr-gallery-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
+            <input type="file" id="qr-gallery-input" accept="image/*" class="hidden" />
           </label>
         </div>
       </div>
@@ -253,16 +261,16 @@ export async function openPublicProfileModal(userId, onOpenChat) {
     onMount(card, close) {
       card.querySelector('#prof-qr')?.addEventListener('click', () => openMyQrModal(profile));
       card.querySelector('#prof-copy')?.addEventListener('click', async () => {
-        await navigator.clipboard?.writeText(profile.chatmail).catch(() => {});
+        await copyText(profile.chatmail);
         showToast(`Copied ${profile.chatmail}`, 'success');
       });
       card.querySelector('#prof-share')?.addEventListener('click', async () => {
-        if (navigator.share) {
-          await navigator.share({ title: profile.displayName, text: profile.chatmail, url: profile.qrUrl }).catch(() => {});
-        } else {
-          await navigator.clipboard?.writeText(profile.qrUrl).catch(() => {});
-          showToast('Profile link copied', 'success');
-        }
+        await shareContent({
+          title: `${profile.displayName} on ChatX`,
+          text: `Message ${profile.displayName} on ChatX: ${profile.chatmail}`,
+          url: profile.qrUrl || `/#/u/${profile.qrToken}`,
+          copiedMessage: 'Profile link copied',
+        });
       });
       card.querySelector('#prof-about')?.addEventListener('click', () => {
         showToast(`${profile.displayName} (${profile.chatmail}) — ${profile.bio || 'No bio'}`, 'info');
@@ -375,11 +383,11 @@ export function openEditProfileModal(onSaved) {
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             <label class="btn btn-secondary btn-sm" style="cursor:pointer">
               Camera
-              <input type="file" id="ep-camera" accept="image/jpeg,image/png,image/webp" capture="user" class="hidden" />
+              <input type="file" id="ep-camera" accept="image/*" capture="user" class="hidden" />
             </label>
             <label class="btn btn-secondary btn-sm" style="cursor:pointer">
               Gallery
-              <input type="file" id="ep-gallery" accept="image/jpeg,image/png,image/webp" class="hidden" />
+              <input type="file" id="ep-gallery" accept="image/*" class="hidden" />
             </label>
             <button type="button" class="btn btn-ghost btn-sm" style="color:var(--cx-red)" id="ep-remove-photo">Remove Photo</button>
           </div>
@@ -407,6 +415,7 @@ export function openEditProfileModal(onSaved) {
       const handlePhoto = async (file) => {
         if (!file) return;
         try {
+          showToast('Uploading profile photo...', 'info', 2000);
           const uploaded = await uploadImageFile(file, { purpose: 'avatar' });
           pendingAvatarMediaId = uploaded.mediaId;
           removeAvatar = false;

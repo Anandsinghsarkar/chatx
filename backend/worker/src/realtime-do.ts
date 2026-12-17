@@ -21,6 +21,13 @@ export interface WorkerEnv {
   HF_TOKEN?: string;
   HF_REPO_ID?: string;
   HF_REPO_TYPE?: string;
+  HF_DATA_REPO_ID?: string;
+  HF_DATA_REPO_TYPE?: string;
+  HF_DATA_PREFIX?: string;
+  HF_DATA_SYNC_ENABLED?: string;
+  HF_DATA_STRICT?: string;
+  HF_DATA_DEBOUNCE_MS?: string;
+  HF_CLOUD_RETENTION_HOURS?: string;
   MEDIA_SIGNING_SECRET?: string;
   STUN_URLS?: string;
   TURN_URLS?: string;

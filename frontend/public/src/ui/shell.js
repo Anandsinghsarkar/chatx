@@ -1,5 +1,5 @@
 import { store } from '../state/store.js';
-import { esc, icon, openModal, showToast } from '../utils/dom.js';
+import { esc, icon, openModal, resolvePublicAppUrl, shareContent, showToast } from '../utils/dom.js';
 import { renderAdminPage } from './admin-view.js';
 import { renderCallsView } from './calls-view.js';
 import { renderChatScreen } from './chat-screen.js';
@@ -174,13 +174,13 @@ export function renderAppShell(root, { onLoggedOut, onApplyThemeAndPrefs }) {
       else if (action === 'settings') openSettings();
       else if (action === 'my_profile' && store.state.me) openPublicProfileModal(store.state.me.id, openChat);
       else if (action === 'invite_friends') {
-        const msg = `Join me on ChatX! Add me using ${me?.chatmail} or ${me?.qrUrl || location.origin}`;
-        if (navigator.share) {
-          await navigator.share({ title: 'Invite to ChatX', text: msg }).catch(() => {});
-        } else {
-          await navigator.clipboard?.writeText(msg).catch(() => {});
-          showToast('Invite message copied to clipboard!', 'success');
-        }
+        const inviteUrl = resolvePublicAppUrl(me?.qrUrl || (me?.qrToken ? `/#/u/${me.qrToken}` : ''));
+        await shareContent({
+          title: 'Join me on ChatX',
+          text: `Add me on ChatX (${me?.chatmail || 'ChatX'}) & download the Android app:`,
+          url: inviteUrl,
+          copiedMessage: 'Invite message copied to clipboard!',
+        });
       } else if (action === 'notifications') openSettings('notifications');
       else if (action === 'help') openSettings('support');
       else if (action === 'about') {
@@ -189,7 +189,7 @@ export function renderAppShell(root, { onLoggedOut, onApplyThemeAndPrefs }) {
           contentHtml: `
             <div style="text-align:center">
               <img src="/icons/chatx-logo.svg" width="56" height="56" alt="ChatX"/>
-              <h3 style="margin:8px 0 4px">ChatX v1.0.0</h3>
+              <h3 style="margin:8px 0 4px">ChatX v1.1.0</h3>
               <p style="color:var(--cx-text-muted);margin:0">Cross-platform messaging, 24h ephemeral image sharing, status updates, groups, and WebRTC calls.</p>
             </div>
           `,

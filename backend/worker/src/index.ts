@@ -16,6 +16,8 @@ import { PushService } from '../../core/services/push-service.js';
 import { SettingsService } from '../../core/services/settings-service.js';
 import { StatusService } from '../../core/services/status-service.js';
 import { SfuProvider } from '../../core/sfu/provider.js';
+import { D1MediaStorageProvider } from '../../core/storage/d1.js';
+import { attachDbMutationSync, HuggingFaceChatDataSync } from '../../core/storage/huggingface-data.js';
 import { createStorageProvider } from '../../core/storage/provider.js';
 import { D1Adapter } from './d1-adapter';
 import { ConversationRoomDO, UserPresenceDO, type WorkerEnv } from './realtime-do';
@@ -40,9 +42,22 @@ function buildWorkerRuntime(env: WorkerEnv, ctx?: ExecutionContext, requestUrl?:
     adminEmails: env.ADMIN_EMAILS || '',
     adminUids: env.ADMIN_UIDS || '',
     storageMode: env.STORAGE_MODE || 'huggingface',
+    dbMode: 'cloudflare-d1',
+    realtimeTransport: 'durable-objects',
     hfToken: env.HF_TOKEN || '',
     hfRepoId: env.HF_REPO_ID || '',
     hfRepoType: env.HF_REPO_TYPE || 'dataset',
+    hfDataRepoId: env.HF_DATA_REPO_ID || env.HF_REPO_ID || '',
+    hfDataRepoType: env.HF_DATA_REPO_TYPE || env.HF_REPO_TYPE || 'dataset',
+    hfDataPrefix: env.HF_DATA_PREFIX || 'chatx_data',
+    hfDataSyncEnabled:
+      env.HF_DATA_SYNC_ENABLED !== undefined && env.HF_DATA_SYNC_ENABLED !== ''
+        ? env.HF_DATA_SYNC_ENABLED === 'true'
+        : Boolean(env.HF_TOKEN && (env.HF_DATA_REPO_ID || env.HF_REPO_ID)),
+    hfDataStrict: env.HF_DATA_STRICT === 'true',
+    hfDataRestoreOnBoot: false,
+    hfDataDebounceMs: Number(env.HF_DATA_DEBOUNCE_MS || 3000),
+    hfCloudRetentionHours: Number(env.HF_CLOUD_RETENTION_HOURS || 24),
     r2Bucket: env.MEDIA_BUCKET || null,
     mediaSigningSecret: env.MEDIA_SIGNING_SECRET || '',
     stunUrls: env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478',
@@ -63,11 +78,16 @@ function buildWorkerRuntime(env: WorkerEnv, ctx?: ExecutionContext, requestUrl?:
   };
 
   const db = new D1Adapter(env.DB);
+  const hfDataSync = new HuggingFaceChatDataSync({ db, config });
+  if (hfDataSync.isConfigured()) {
+    attachDbMutationSync(db, hfDataSync);
+  }
   const tokenVerifier = new FirebaseTokenVerifier({
     mode: config.authMode as 'firebase' | 'dev-emulator',
     projectId: config.firebaseProjectId,
   });
-  const storage = createStorageProvider(config);
+  const d1FallbackStorage = new D1MediaStorageProvider(db);
+  const storage = createStorageProvider(config, { d1Db: db });
   const sfuProvider = new SfuProvider(config);
   const rateLimiter = new RateLimiter(db, {
     windowMs: config.rateLimitWindowMs,
@@ -87,7 +107,7 @@ function buildWorkerRuntime(env: WorkerEnv, ctx?: ExecutionContext, requestUrl?:
   const firestoreUsers = new FirestoreUsersSync(config);
   const authService = new AuthService({ db, config, firestoreUsers });
   const identityService = new IdentityService({ db, config });
-  const mediaService = new MediaService({ db, storage, config });
+  const mediaService = new MediaService({ db, storage, fallbackStorage: d1FallbackStorage, config });
   const profileService = new ProfileService({ db, identityService, mediaService, firestoreUsers });
   const pushService = new PushService({ db, realtime });
   const chatService = new ChatService({ db, profileService, mediaService, realtime });
@@ -116,6 +136,7 @@ function buildWorkerRuntime(env: WorkerEnv, ctx?: ExecutionContext, requestUrl?:
     adminService,
     sfuProvider,
     firestoreUsers,
+    hfDataSync,
   };
 }
 
@@ -171,6 +192,9 @@ export default {
     ctx.waitUntil(
       (async () => {
         const stats = await runtime.mediaService.runCleanupSweep(Date.now());
+        if (runtime.hfDataSync?.isConfigured()) {
+          await runtime.hfDataSync.syncNow('cron_cleanup_sync', Date.now()).catch(() => {});
+        }
         const cutoff = Date.now() - 60_000;
         const staleCalls = await runtime.db.queryAll(
           `SELECT id, callee_user_id FROM call_sessions WHERE call_mode = 'direct' AND state = 'ringing' AND started_at <= ?`,

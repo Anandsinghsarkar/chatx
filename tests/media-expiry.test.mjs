@@ -8,6 +8,8 @@ import {
   registerVerifiedUser,
   startTestApp,
 } from './test-harness.mjs';
+import { D1MediaStorageProvider } from '../backend/core/storage/d1.js';
+import { createStorageProvider } from '../backend/core/storage/provider.js';
 
 describe('Media Validation, Signed Private Access, 24h Expiry & Retry Cleanup', () => {
   let ctx;
@@ -151,5 +153,32 @@ describe('Media Validation, Signed Private Access, 24h Expiry & Retry Cleanup', 
     assert.equal(sweep3.cleanedIncomplete, 1);
     const staleRow = await ctx.app.db.queryOne('SELECT upload_status FROM media_objects WHERE id = ?', ['stale-1']);
     assert.equal(staleRow.upload_status, 'deleted');
+  });
+
+  it('stores, streams, and deletes chunked media via D1 fallback when HF_TOKEN is absent', async () => {
+    const d1Provider = createStorageProvider(
+      { storageMode: 'huggingface', hfToken: '', hfRepoId: 'hack3rbaba/Chatx' },
+      { d1Db: ctx.app.db },
+    );
+    assert.equal(d1Provider instanceof D1MediaStorageProvider, true);
+    assert.equal(d1Provider.configured, true);
+
+    const bigPayload = new Uint8Array(600 * 1024); // spans > 1 chunk (512KB chunk size)
+    bigPayload[0] = 0x89;
+    bigPayload[1] = 0x50;
+    bigPayload[bigPayload.length - 1] = 0x42;
+
+    const put = await d1Provider.putObject('media/chat_image/test-chunked.png', bigPayload, 'image/png');
+    assert.equal(put.backend, 'd1');
+
+    const streamRes = await d1Provider.getObjectStream('media/chat_image/test-chunked.png');
+    assert.ok(streamRes);
+    assert.equal(streamRes.contentLength, String(bigPayload.byteLength));
+    const readBytes = new Uint8Array(await new Response(streamRes.body).arrayBuffer());
+    assert.deepEqual(readBytes, bigPayload);
+
+    await d1Provider.deleteObject('media/chat_image/test-chunked.png');
+    const afterDelete = await d1Provider.getObjectStream('media/chat_image/test-chunked.png');
+    assert.equal(afterDelete, null);
   });
 });

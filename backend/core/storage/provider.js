@@ -7,14 +7,22 @@
  */
 
 import { AppError } from '../errors.js';
+import { D1MediaStorageProvider } from './d1.js';
 import { HuggingFaceStorageProvider } from './huggingface.js';
 import { LocalPrivateStorageProvider } from './local.js';
 import { R2StorageProvider } from './r2.js';
 
-export function createStorageProvider(config) {
+/**
+ * Selects the configured binary media storage provider, falling back to D1 blob chunks
+ * on Workers when Hugging Face is configured as the target mode without a secret token yet.
+ */
+export function createStorageProvider(config, options = {}) {
   const mode = (config.storageMode || 'local').toLowerCase();
   if (mode === 'huggingface') {
     if (!config.hfToken || !config.hfRepoId) {
+      if (options.d1Db) {
+        return new D1MediaStorageProvider(options.d1Db);
+      }
       return new UnconfiguredStorageProvider(
         'huggingface',
         'STORAGE_MODE=huggingface requires HF_TOKEN and HF_REPO_ID environment secrets.',
@@ -35,6 +43,12 @@ export function createStorageProvider(config) {
       );
     }
     return new R2StorageProvider(config.r2Bucket);
+  }
+  if (mode === 'd1') {
+    if (!options.d1Db) {
+      return new UnconfiguredStorageProvider('d1', 'STORAGE_MODE=d1 requires a D1 database binding.');
+    }
+    return new D1MediaStorageProvider(options.d1Db);
   }
   if (mode === 'local') {
     return new LocalPrivateStorageProvider(config.localMediaDir || './data/private_media');

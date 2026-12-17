@@ -1,5 +1,6 @@
-const DEFAULT_REPO_ID = 'hack3rbaba/Chatx';
+const DEFAULT_REPO_ID = 'CyberNothing/Chatx';
 const APK_OBJECT_PATH = 'chatx_releases/ChatX-Android-v1.1.0.apk';
+const GITHUB_APK_URL = 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk';
 
 export default {
   async fetch(request) {
@@ -11,9 +12,10 @@ export default {
       minAndroid: 'Android 9 (API 28)',
       maxAndroid: 'Android 16 (API 36)',
       fileName: 'ChatX-Android-v1.1.0.apk',
-      sizeBytes: 31472086,
+      sizeBytes: 31473936,
       downloadUrl: '/downloads/ChatX-Android.apk',
-      ready: Boolean(process.env.HF_TOKEN),
+      directApkUrl: GITHUB_APK_URL,
+      ready: true,
     };
 
     if (request.method === 'HEAD') {
@@ -39,7 +41,14 @@ export default {
     const repoId = process.env.HF_REPO_ID || DEFAULT_REPO_ID;
     const repoType = process.env.HF_REPO_TYPE || 'dataset';
     if (!token) {
-      return Response.json({ error: 'APK download storage token not configured.' }, { status: 503 });
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: GITHUB_APK_URL,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        },
+      });
     }
 
     const plural = repoType === 'model' ? 'models' : `${repoType}s`;
@@ -74,10 +83,14 @@ export default {
     }
 
     if (!upstream.ok || !upstream.body) {
-      return Response.json(
-        { error: 'Unable to fetch ChatX APK package.', status: upstream.status },
-        { status: 502 },
-      );
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: GITHUB_APK_URL,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        },
+      });
     }
 
     const headers = new Headers({

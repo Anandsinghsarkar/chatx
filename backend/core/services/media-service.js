@@ -8,10 +8,18 @@ import { MEDIA_EXPIRY_MS, validateImageBinary } from '../validators.js';
  * retryable cleanup jobs, and incomplete upload sweeping.
  */
 export class MediaService {
-  constructor({ db, storage, config }) {
+  constructor({ db, storage, fallbackStorage = null, config }) {
     this.db = db;
     this.storage = storage;
+    this.fallbackStorage = fallbackStorage;
     this.config = config;
+  }
+
+  _storageForBackend(backendName) {
+    if (backendName && this.fallbackStorage && backendName === this.fallbackStorage.name) {
+      return this.fallbackStorage;
+    }
+    return this.storage;
   }
 
   _signingSecret() {
@@ -79,21 +87,35 @@ export class MediaService {
       ],
     );
 
+    let actualBackend = this.storage.name;
     try {
       await this.storage.putObject(objectKey, bytes, validated.mimeType);
     } catch (err) {
-      await this.db.execute(
-        `UPDATE media_objects SET upload_status = 'failed' WHERE id = ?`,
-        [mediaId],
-      );
-      throw err;
+      if (this.fallbackStorage && this.fallbackStorage.name !== this.storage.name) {
+        try {
+          await this.fallbackStorage.putObject(objectKey, bytes, validated.mimeType);
+          actualBackend = this.fallbackStorage.name;
+        } catch {
+          await this.db.execute(
+            `UPDATE media_objects SET upload_status = 'failed' WHERE id = ?`,
+            [mediaId],
+          );
+          throw err;
+        }
+      } else {
+        await this.db.execute(
+          `UPDATE media_objects SET upload_status = 'failed' WHERE id = ?`,
+          [mediaId],
+        );
+        throw err;
+      }
     }
 
     // Step 2: Mark active and enqueue 24h expiry job when applicable
     const statements = [
       {
-        sql: `UPDATE media_objects SET upload_status = 'active' WHERE id = ?`,
-        params: [mediaId],
+        sql: `UPDATE media_objects SET upload_status = 'active', storage_backend = ? WHERE id = ?`,
+        params: [actualBackend, mediaId],
       },
     ];
     if (isEphemeral && expiresAt) {
@@ -246,7 +268,7 @@ export class MediaService {
     const media = await this.db.queryOne('SELECT * FROM media_objects WHERE id = ?', [mediaId]);
     await this.verifyMediaAuthorization(media, effectiveUserId);
 
-    const streamObj = await this.storage.getObjectStream(media.object_key);
+    const streamObj = await this._storageForBackend(media.storage_backend).getObjectStream(media.object_key);
     if (!streamObj) {
       throw new AppError(410, 'MEDIA_EXPIRED', 'Image object is no longer present in private storage.');
     }
@@ -305,12 +327,12 @@ export class MediaService {
 
     // Sweep incomplete/abandoned uploads older than 15 minutes
     const staleUploads = await this.db.queryAll(
-      `SELECT id, object_key FROM media_objects WHERE upload_status = 'uploading' AND created_at <= ? LIMIT ?`,
+      `SELECT id, object_key, storage_backend FROM media_objects WHERE upload_status = 'uploading' AND created_at <= ? LIMIT ?`,
       [staleCutoff, limit],
     );
     for (const stale of staleUploads) {
       try {
-        await this.storage.deleteObject(stale.object_key);
+        await this._storageForBackend(stale.storage_backend).deleteObject(stale.object_key);
         await this.db.execute(
           `UPDATE media_objects SET upload_status = 'deleted', deleted_at = ? WHERE id = ?`,
           [now, stale.id],
@@ -328,7 +350,7 @@ export class MediaService {
     // Execute due expiry deletion jobs
     const dueJobs = await this.db.queryAll(
       `SELECT j.id AS job_id, j.media_id, j.attempts, j.max_attempts,
-              m.object_key, m.purpose, m.expires_at
+              m.object_key, m.storage_backend, m.purpose, m.expires_at
        FROM media_expiry_jobs j
        JOIN media_objects m ON m.id = j.media_id
        WHERE j.status IN ('pending', 'retry_scheduled')
@@ -344,7 +366,7 @@ export class MediaService {
         [now, job.job_id],
       );
       try {
-        await this.storage.deleteObject(job.object_key);
+        await this._storageForBackend(job.storage_backend).deleteObject(job.object_key);
         const nextUploadStatus = job.expires_at ? 'expired' : 'deleted';
         await this.db.atomicBatch([
           {

@@ -130,7 +130,7 @@ export function openCreateGroupModal(onOpenChat) {
         </div>
         <div class="field">
           <label>Group Image (Optional)</label>
-          <input class="input" type="file" name="avatar" accept="image/jpeg,image/png,image/webp" />
+          <input class="input" type="file" name="avatar" accept="image/*" />
         </div>
         <div class="field">
           <label>Invite Users (comma-separated usernames or ChatMails)</label>

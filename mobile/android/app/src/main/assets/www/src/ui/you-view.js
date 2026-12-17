@@ -2,7 +2,7 @@ import { apiRequest } from '../api/client.js';
 import { authClient } from '../api/firebase-client.js';
 import { resolveApiUrl } from '../api/server-url.js';
 import { store } from '../state/store.js';
-import { confirmDialog, esc, icon, initials, openModal, showToast } from '../utils/dom.js';
+import { confirmDialog, esc, icon, initials, openModal, resolvePublicAppUrl, shareContent, showToast } from '../utils/dom.js';
 import { openEditProfileModal, openMyQrModal } from './profile-view.js';
 
 /**
@@ -99,7 +99,7 @@ export function renderYouView(container, { onOpenSettings, onOpenAdmin, onLogged
               <div>ChatX Android App</div>
               <div style="font-size:0.82rem;color:var(--cx-text-muted)">Universal APK for Android 9 to Android 16</div>
             </div>
-            <a class="btn btn-primary btn-sm" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.0.0.apk" style="text-decoration:none">Download APK</a>
+            <a class="btn btn-primary btn-sm" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.1.0.apk" style="text-decoration:none">Download APK</a>
           </div>
         `
             : ''
@@ -127,13 +127,13 @@ export function renderYouView(container, { onOpenSettings, onOpenAdmin, onLogged
   container.querySelector('#you-edit-profile').addEventListener('click', () => openEditProfileModal());
   container.querySelector('#you-my-qr').addEventListener('click', () => openMyQrModal(me));
   container.querySelector('#you-share-profile').addEventListener('click', async () => {
-    const url = me.qrUrl || `${location.origin}/#/u/${me.qrToken}`;
-    if (navigator.share) {
-      await navigator.share({ title: `${me.displayName} on ChatX`, text: me.chatmail, url }).catch(() => {});
-    } else {
-      await navigator.clipboard?.writeText(url).catch(() => {});
-      showToast('Profile link copied!', 'success');
-    }
+    const url = resolvePublicAppUrl(me.qrUrl || `/#/u/${me.qrToken}`);
+    await shareContent({
+      title: `${me.displayName} on ChatX`,
+      text: `Message me on ChatX: ${me.chatmail}`,
+      url,
+      copiedMessage: 'Profile link copied!',
+    });
   });
 
   container.querySelector('#you-change-pwd').addEventListener('click', () => {

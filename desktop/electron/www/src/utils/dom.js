@@ -1,6 +1,129 @@
 /**
- * Safe DOM, formatting, icon, toast, and modal dialog helpers.
+ * Safe DOM, formatting, icon, toast, modal dialog, and cross-platform share/save helpers.
  */
+import { getServerBaseUrl, isPackagedAppShell } from '../api/server-url.js';
+
+export function resolvePublicAppUrl(pathOrUrl = '') {
+  const fallbackOrigin = getServerBaseUrl() || (isPackagedAppShell() ? 'https://chatx-api.cyberkingapi.workers.dev' : location.origin);
+  if (!pathOrUrl) return fallbackOrigin;
+  if (String(pathOrUrl).startsWith('https://appassets.androidplatform.net')) {
+    return `${fallbackOrigin}${String(pathOrUrl).slice('https://appassets.androidplatform.net'.length)}`;
+  }
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  return `${fallbackOrigin}${String(pathOrUrl).startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
+export async function copyText(text) {
+  const val = String(text ?? '');
+  if (!val) return false;
+  try {
+    if (window.ChatXNative?.copyToClipboard) {
+      window.ChatXNative.copyToClipboard(val);
+      return true;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch {
+    // ignore and try textarea fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode file data.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function saveBlobDownload(blob, filename = 'chatx-file', mimeType = '') {
+  const safeMime = mimeType || blob?.type || 'application/octet-stream';
+  if (window.ChatXNative?.saveBase64File) {
+    const b64 = await blobToBase64(blob);
+    const saved = window.ChatXNative.saveBase64File(filename, safeMime, b64);
+    if (saved) return true;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return true;
+}
+
+export async function shareContent({ title = 'ChatX', text = '', url = '', copiedMessage = 'Link copied to clipboard!' } = {}) {
+  const safeUrl = url ? resolvePublicAppUrl(url) : '';
+  if (window.ChatXNative?.shareText) {
+    const opened = window.ChatXNative.shareText(String(title || 'ChatX'), String(text || ''), String(safeUrl || ''));
+    if (opened) return { shared: true, method: 'native' };
+  }
+  if (typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      const payload = { title: String(title || 'ChatX') };
+      if (text) payload.text = String(text);
+      if (safeUrl) payload.url = safeUrl;
+      await navigator.share(payload);
+      return { shared: true, method: 'web-share' };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { shared: false, cancelled: true };
+      }
+      // WebView or desktop browser rejected Web Share -> fall back to copy below
+    }
+  }
+  const fallbackCopy = [text, safeUrl].filter(Boolean).join('\n');
+  const copied = await copyText(fallbackCopy);
+  showToast(copied ? copiedMessage : 'Unable to share automatically.', copied ? 'success' : 'error');
+  return { shared: false, copied };
+}
+
+export async function shareFileBlob({ title = 'Share from ChatX', filename = 'chatx-image.png', mimeType = 'image/png', blob, text = '' } = {}) {
+  if (!blob) return { shared: false };
+  const safeMime = mimeType || blob.type || 'image/png';
+  if (window.ChatXNative?.shareBase64File) {
+    const b64 = await blobToBase64(blob);
+    const opened = window.ChatXNative.shareBase64File(String(title), String(filename), String(safeMime), b64, String(text || ''));
+    if (opened) return { shared: true, method: 'native' };
+  }
+  if (typeof navigator !== 'undefined' && navigator.share && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], filename, { type: safeMime });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({ title, text, files: [file] });
+        return { shared: true, method: 'web-share-file' };
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return { shared: false, cancelled: true };
+    }
+  }
+  await saveBlobDownload(blob, filename, safeMime);
+  showToast('Saved file to device', 'success');
+  return { shared: false, saved: true };
+}
 
 export function esc(str) {
   return String(str ?? '')
@@ -158,6 +281,7 @@ const SVG_PATHS = {
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   cameraSwitch: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   minimize: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
 };
 
 export function icon(name, size = 20) {
