@@ -212,7 +212,7 @@ export async function renderSettingsPage(root, { focusSection = null, onBack, on
           <div class="setting-row">
             <span>Mode (${isPackagedAppShell() ? 'Native / App Shell' : 'Web / PWA'})</span>
             <div class="row" style="gap:8px;flex-wrap:wrap">
-              <a class="btn btn-primary btn-sm" id="set-download-apk" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.1.0.apk" style="text-decoration:none">Download APK (Android 9–16)</a>
+              <a class="btn btn-primary btn-sm" id="set-download-apk" href="${esc(resolveApiUrl('/downloads/ChatX-Android.apk'))}" download="ChatX-Android-v1.1.1.apk" style="text-decoration:none">Download APK (Android 9–16)</a>
               ${window.chatxDeferredInstallPrompt ? '<button class="btn btn-secondary btn-sm" id="set-install-pwa">Install Web App</button>' : ''}
             </div>
           </div>

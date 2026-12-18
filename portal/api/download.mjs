@@ -1,5 +1,5 @@
 const DEFAULT_REPO_ID = 'CyberNothing/Chatx';
-const APK_OBJECT_PATH = 'chatx_releases/ChatX-Android-v1.1.0.apk';
+const APK_OBJECT_PATH = 'chatx_releases/ChatX-Android-v1.1.1.apk';
 const GITHUB_APK_URL = 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk';
 
 export default {
@@ -7,12 +7,12 @@ export default {
     const url = new URL(request.url);
     const meta = {
       appName: 'ChatX',
-      version: '1.1.0',
+      version: '1.1.1',
       packageId: 'com.anand.chatx',
       minAndroid: 'Android 9 (API 28)',
       maxAndroid: 'Android 16 (API 36)',
-      fileName: 'ChatX-Android-v1.1.0.apk',
-      sizeBytes: 31473936,
+      fileName: 'ChatX-Android-v1.1.1.apk',
+      sizeBytes: 31531064,
       downloadUrl: '/downloads/ChatX-Android.apk',
       directApkUrl: GITHUB_APK_URL,
       ready: true,
@@ -23,7 +23,7 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.android.package-archive',
-          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.0.apk"',
+          'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.1.apk"',
           'Content-Length': String(meta.sizeBytes),
           'Cache-Control': 'public, max-age=300',
         },

@@ -24,6 +24,40 @@ import { ConversationRoomDO, UserPresenceDO, type WorkerEnv } from './realtime-d
 
 export { ConversationRoomDO, UserPresenceDO };
 
+const STATIC_MIME_BY_EXT: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+};
+
+function normalizeStaticAssetResponse(pathname: string, res: Response): Response {
+  const dotIdx = pathname.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? pathname.slice(dotIdx).toLowerCase() : '.html';
+  const expectedMime = STATIC_MIME_BY_EXT[ext];
+  if (!expectedMime) return res;
+  const current = (res.headers.get('content-type') || '').trim().toLowerCase();
+  if (current && current !== 'application/octet-stream') {
+    return res;
+  }
+  const headers = new Headers(res.headers);
+  headers.set('Content-Type', expectedMime);
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 function buildWorkerRuntime(env: WorkerEnv, ctx?: ExecutionContext, requestUrl?: string) {
   const origin = requestUrl ? new URL(requestUrl).origin : '';
   const config = {
@@ -172,7 +206,15 @@ export default {
       }
 
       if (env.ASSETS) {
-        return await env.ASSETS.fetch(request);
+        let assetReq = request;
+        let assetPath = url.pathname;
+        if (assetPath === '/portal' || assetPath === '/portal/' || assetPath === '/download' || assetPath === '/download/') {
+          const portalUrl = new URL('/portal.html', url.origin);
+          assetReq = new Request(portalUrl.toString(), request);
+          assetPath = '/portal.html';
+        }
+        const assetRes = await env.ASSETS.fetch(assetReq);
+        return normalizeStaticAssetResponse(assetPath, assetRes);
       }
       return new Response('Not found', { status: 404 });
     } catch (err) {

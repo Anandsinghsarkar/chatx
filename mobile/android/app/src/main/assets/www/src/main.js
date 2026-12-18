@@ -283,7 +283,7 @@ const PACKAGED_FALLBACK_PUBLIC_CONFIG = {
   },
   appDownload: {
     androidApkUrl: '/downloads/ChatX-Android.apk',
-    version: '1.1.0',
+    version: '1.1.1',
   },
 };
 

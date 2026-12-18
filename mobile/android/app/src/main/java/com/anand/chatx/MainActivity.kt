@@ -24,6 +24,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -160,11 +161,13 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.parseColor("#1565C0")),
             navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.parseColor("#0F172A"))
         )
-        super.onCreate(savedInstanceState)
+        // Eagerly initialize WebViewAssetLoader on the main thread before WebView IO requests arrive
+        assetLoader
 
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -377,6 +380,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                    errorMessageView.text = "Unable to display ChatX UI (HTTP ${errorResponse?.statusCode}). Tap Reload ChatX."
+                    errorOverlay.visibility = View.VISIBLE
+                }
+            }
+
             override fun onRenderProcessGone(
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
@@ -388,6 +402,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    android.util.Log.e(
+                        "ChatXWeb",
+                        "${consoleMessage.sourceId()}:${consoleMessage.lineNumber()} ${consoleMessage.message()}"
+                    )
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     handleWebPermissionRequest(request)
@@ -599,12 +623,16 @@ class MainActivity : AppCompatActivity() {
     private fun applySystemBarColors(dark: Boolean) {
         isDarkThemeUi = dark
         runOnUiThread {
-            val navBg = if (dark) Color.parseColor("#0F172A") else Color.WHITE
-            bottomSpacer.setBackgroundColor(navBg)
-            rootLayout.setBackgroundColor(navBg)
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = !dark
+            try {
+                val navBg = if (dark) Color.parseColor("#0F172A") else Color.WHITE
+                bottomSpacer.setBackgroundColor(navBg)
+                rootLayout.setBackgroundColor(navBg)
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = !dark
+            } catch (_: Exception) {
+                // Ignore if window decorView is not yet attached on OEM devices
+            }
         }
     }
 
