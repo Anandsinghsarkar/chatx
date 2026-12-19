@@ -138,9 +138,9 @@ export function createApiRouter(ctx) {
           vapidPublicKey: config.vapidPublicKey || null,
           appDownload: {
             androidApkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
-            version: '1.1.1',
-            sizeBytes: 31531064,
-            minAndroid: 'Android 9 (API 28)',
+            version: '2.0.0',
+            sizeBytes: 72440677,
+            minAndroid: 'Android 8.0 (API 26)',
             maxAndroid: 'Android 16 (API 36)',
           },
         });
@@ -149,15 +149,15 @@ export function createApiRouter(ctx) {
       if (method === 'GET' && path === '/api/app/download-info') {
         return jsonResponse({
           appName: 'ChatX',
-          version: '1.1.1',
+          version: '2.0.0',
           platform: 'android',
           packageId: 'com.anand.chatx',
-          minAndroid: 'Android 9 (API 28)',
+          minAndroid: 'Android 8.0 (API 26)',
           maxAndroid: 'Android 16 (API 36)',
           apkUrl: config.appApkUrl || '/downloads/ChatX-Android.apk',
           directApkUrl: 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk',
-          fileName: 'ChatX-Android-v1.1.1.apk',
-          sizeBytes: 31531064,
+          fileName: 'ChatX-Android-v2.0.0.apk',
+          sizeBytes: 72440677,
           ready: true,
         });
       }
@@ -166,12 +166,12 @@ export function createApiRouter(ctx) {
         const githubApkUrl = 'https://github.com/Anandsinghsarkar/chatx/raw/main/frontend/public/downloads/ChatX-Android.apk';
         const apkMeta = {
           appName: 'ChatX',
-          version: '1.1.1',
+          version: '2.0.0',
           packageId: 'com.anand.chatx',
-          minAndroid: 'Android 9 (API 28)',
+          minAndroid: 'Android 8.0 (API 26)',
           maxAndroid: 'Android 16 (API 36)',
-          fileName: 'ChatX-Android-v1.1.1.apk',
-          sizeBytes: 31531064,
+          fileName: 'ChatX-Android-v2.0.0.apk',
+          sizeBytes: 72440677,
           downloadUrl: '/downloads/ChatX-Android.apk',
           directApkUrl: githubApkUrl,
           ready: true,
@@ -179,7 +179,7 @@ export function createApiRouter(ctx) {
         const buildApkHeaders = (contentLength = null) => {
           const h = new Headers({
             'Content-Type': 'application/vnd.android.package-archive',
-            'Content-Disposition': 'attachment; filename="ChatX-Android-v1.1.1.apk"',
+            'Content-Disposition': 'attachment; filename="ChatX-Android-v2.0.0.apk"',
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'public, max-age=300',
           });
@@ -203,7 +203,7 @@ export function createApiRouter(ctx) {
             repoType === 'model'
               ? `${config.hfApiBaseUrl || 'https://huggingface.co'}/${repoId}/resolve/main`
               : `${config.hfApiBaseUrl || 'https://huggingface.co'}/${plural}/${repoId}/resolve/main`;
-          const targetUrl = `${base}/chatx_releases/ChatX-Android-v1.1.1.apk`;
+          const targetUrl = `${base}/chatx_releases/ChatX-Android-v2.0.0.apk`;
 
           try {
             const probe = await fetch(targetUrl, {
